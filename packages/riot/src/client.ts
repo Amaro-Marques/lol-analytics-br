@@ -36,6 +36,8 @@ export interface RiotClientOptions {
   readonly fetch?: FetchLike;
   /** Repetições após a primeira tentativa (429, 5xx e falha de rede). Padrão: 3. */
   readonly maxRetries?: number;
+  /** Tempo máximo de cada tentativa, incluindo a leitura do corpo. Padrão: 10 s. */
+  readonly timeoutMs?: number;
   readonly random?: () => number;
   readonly now?: () => number;
   /** Chamado a cada resposta HTTP recebida, para contar 429, 5xx e latência. */
@@ -93,6 +95,7 @@ export interface RiotClient {
 
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_RETRY_AFTER_MS = 1_000;
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 const APEX_PATHS: Record<ApexTier, string> = {
   MASTER: "masterleagues",
@@ -113,6 +116,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
   const random = options.random ?? Math.random;
   const now = options.now ?? Date.now;
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const scheduler = new RequestScheduler(now);
 
   async function call<T>(target: CallTarget, schema: z.ZodType<T>): Promise<T> {
@@ -130,6 +134,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       try {
         response = await fetchImpl(target.url, {
           headers: { "X-Riot-Token": options.apiKey, Accept: "application/json" },
+          signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (cause) {
         if (attempt >= maxRetries) throw new RiotNetworkError(path, cause);
@@ -285,7 +290,9 @@ async function parseBody<T>(response: Response, schema: z.ZodType<T>, path: stri
   let body: unknown;
   try {
     body = await response.json();
-  } catch {
+  } catch (cause) {
+    // Timeout ou queda de conexão durante a leitura do corpo é falha de rede: volta para a fila.
+    if (isTransportError(cause)) throw new RiotNetworkError(path, cause);
     throw new RiotResponseError(path, "o corpo não é JSON válido");
   }
 
@@ -297,6 +304,14 @@ async function parseBody<T>(response: Response, schema: z.ZodType<T>, path: stri
     throw new RiotResponseError(path, details);
   }
   return parsed.data;
+}
+
+/** Erro de transporte: timeout, cancelamento ou falha de conexão. Não é erro de formato. */
+function isTransportError(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  return (
+    error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")
+  );
 }
 
 function sleep(ms: number): Promise<void> {
