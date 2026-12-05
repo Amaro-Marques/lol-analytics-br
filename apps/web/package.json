@@ -5,13 +5,15 @@
   "type": "module",
   "description": "Site do meta, busca, perfil e live game (Next.js App Router).",
   "scripts": {
-    "dev": "node --env-file-if-exists=../../.env node_modules/next/dist/bin/next dev",
-    "build": "node --env-file-if-exists=../../.env node_modules/next/dist/bin/next build",
-    "start": "node --env-file-if-exists=../../.env node_modules/next/dist/bin/next start",
+    "dev": "node node_modules/next/dist/bin/next dev",
+    "build": "node node_modules/next/dist/bin/next build",
+    "start": "node node_modules/next/dist/bin/next start",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@lol/db": "workspace:*",
     "@lol/shared": "workspace:*",
+    "drizzle-orm": "^0.45.4",
     "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
