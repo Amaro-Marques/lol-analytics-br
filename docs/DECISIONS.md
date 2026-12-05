@@ -66,3 +66,9 @@ Formato curto: contexto, decisão, consequência. Novas decisões entram no fim,
 
 - **Decisão:** [vitest.config.ts](../vitest.config.ts) cobre `packages/*/src` e `apps/*/src`. Os testes da Fase 0 cobrem o registro de regiões e a validação de env.
 - **Consequência:** os testes unitários do rate limiter e do parser da Riot (Fase 1) entram no mesmo config.
+
+## 012 — Repositório em SHA-256 exige `GIT_DEFAULT_HASH` no CI
+
+- **Contexto:** o repositório usa `extensions.objectformat=sha256`. O `git init` do runner cria SHA-1 por padrão, e o `actions/checkout@v4` falhava com `couldn't find remote ref`, mesmo com a ref de merge existindo.
+- **Decisão:** o job do CI define `GIT_DEFAULT_HASH: sha256` ([ci.yml](../.github/workflows/ci.yml)). Assim o checkout cria um repositório compatível sem trocar de action.
+- **Consequência:** ferramentas locais que criem repositórios novos com outro formato não se comunicam com este remoto. Ao clonar, confirme `git rev-parse --show-object-format` com resultado `sha256`.

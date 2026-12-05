@@ -13,6 +13,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
+      # O repositório usa SHA-256. O git do runner cria SHA-1 por padrão e o actions/checkout
+      # falha com "couldn't find remote ref". Esta variável faz o git init criar SHA-256.
+      GIT_DEFAULT_HASH: sha256
       # Valores fictícios só para validar env e fazer o build. Nunca colocar segredos reais aqui.
       RIOT_API_KEY: RGAPI-ci-placeholder
       DATABASE_URL: postgres://lol:lol@localhost:5432/lol_analytics
