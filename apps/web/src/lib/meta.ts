@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { championRoleStats } from "@lol/db/schema";
 import { getDb } from "./db";
@@ -5,6 +6,12 @@ import type { StatRow } from "./meta-view";
 
 /** Região exibida no site: a mesma configurada em INGEST_REGIONS (br1 no recorte inicial). */
 export const DEFAULT_REGION = "br1";
+
+/**
+ * As consultas ficam em cache de uma hora. As páginas são renderizadas por requisição, então o
+ * build não consulta o banco (no CI não há Postgres).
+ */
+const CACHE_OPTIONS = { revalidate: 60 * 60 };
 
 type StatRecord = typeof championRoleStats.$inferSelect;
 
@@ -24,7 +31,7 @@ function toStatRow(record: StatRecord): StatRow {
  * Patch mais recente com estatística na região. Compara as partes numéricas do patch, então
  * "16.9" fica antes de "16.10".
  */
-export async function latestPatch(region = DEFAULT_REGION): Promise<string | null> {
+async function queryLatestPatch(region: string): Promise<string | null> {
   const [row] = await getDb()
     .select({ patch: championRoleStats.patch })
     .from(championRoleStats)
@@ -36,7 +43,7 @@ export async function latestPatch(region = DEFAULT_REGION): Promise<string | nul
 }
 
 /** Todas as linhas de um patch na região. */
-export async function statsForPatch(patch: string, region = DEFAULT_REGION): Promise<StatRow[]> {
+async function queryStatsForPatch(patch: string, region: string): Promise<StatRow[]> {
   const records = await getDb()
     .select()
     .from(championRoleStats)
@@ -46,10 +53,10 @@ export async function statsForPatch(patch: string, region = DEFAULT_REGION): Pro
 }
 
 /** Linhas de um campeão, uma por posição, no patch e na região. */
-export async function statsForChampion(
+async function queryStatsForChampion(
   championId: number,
   patch: string,
-  region = DEFAULT_REGION,
+  region: string,
 ): Promise<StatRow[]> {
   const records = await getDb()
     .select()
@@ -63,4 +70,33 @@ export async function statsForChampion(
     )
     .orderBy(championRoleStats.role);
   return records.map(toStatRow);
+}
+
+// O Next põe os argumentos na chave do cache, então cada patch e cada campeão tem a sua entrada.
+const cachedLatestPatch = unstable_cache(queryLatestPatch, ["meta", "latest-patch"], CACHE_OPTIONS);
+const cachedStatsForPatch = unstable_cache(
+  queryStatsForPatch,
+  ["meta", "stats-for-patch"],
+  CACHE_OPTIONS,
+);
+const cachedStatsForChampion = unstable_cache(
+  queryStatsForChampion,
+  ["meta", "stats-for-champion"],
+  CACHE_OPTIONS,
+);
+
+export function latestPatch(region = DEFAULT_REGION): Promise<string | null> {
+  return cachedLatestPatch(region);
+}
+
+export function statsForPatch(patch: string, region = DEFAULT_REGION): Promise<StatRow[]> {
+  return cachedStatsForPatch(patch, region);
+}
+
+export function statsForChampion(
+  championId: number,
+  patch: string,
+  region = DEFAULT_REGION,
+): Promise<StatRow[]> {
+  return cachedStatsForChampion(championId, patch, region);
 }

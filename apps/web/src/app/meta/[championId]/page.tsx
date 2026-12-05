@@ -7,8 +7,8 @@ import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
 import { latestPatch, statsForChampion } from "@/lib/meta";
 import { groupByRole } from "@/lib/meta-view";
 
-/** Regenera a página no máximo a cada hora (ISR). */
-export const revalidate = 3600;
+/** Renderiza por requisição; as consultas ao banco têm cache de uma hora em lib/meta.ts. */
+export const dynamic = "force-dynamic";
 
 interface ChampionPageProps {
   readonly params: Promise<{ readonly championId: string }>;

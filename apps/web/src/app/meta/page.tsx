@@ -5,8 +5,8 @@ import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
 import { latestPatch, statsForPatch } from "@/lib/meta";
 import { groupByRole } from "@/lib/meta-view";
 
-/** Regenera a página no máximo a cada hora (ISR). */
-export const revalidate = 3600;
+/** Renderiza por requisição; as consultas ao banco têm cache de uma hora em lib/meta.ts. */
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Tier list | LoL Analytics BR",
