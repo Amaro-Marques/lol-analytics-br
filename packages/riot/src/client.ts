@@ -38,6 +38,14 @@ export interface RiotClientOptions {
   readonly maxRetries?: number;
   readonly random?: () => number;
   readonly now?: () => number;
+  /** Chamado a cada resposta HTTP recebida, para contar 429, 5xx e latência. */
+  readonly onResponse?: (event: ResponseEvent) => void;
+}
+
+export interface ResponseEvent {
+  readonly status: number;
+  readonly path: string;
+  readonly durationMs: number;
 }
 
 interface CallOptions {
@@ -118,6 +126,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       });
 
       let response: Response;
+      const startedAt = now();
       try {
         response = await fetchImpl(target.url, {
           headers: { "X-Riot-Token": options.apiKey, Accept: "application/json" },
@@ -128,6 +137,11 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
         continue;
       }
 
+      options.onResponse?.({
+        status: response.status,
+        path,
+        durationMs: now() - startedAt,
+      });
       observeLimits(target, response);
 
       if (response.ok) return parseBody(response, schema, path);
