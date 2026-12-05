@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+@theme {
+  /* Superfície escura com acento dourado do cliente (LoL). Contraste de texto acima de 4.5:1. */
+  --color-ink: #0a0d12;
+  --color-panel: #121922;
+  --color-line: #263140;
+  --color-parchment: #ebe5d3;
+  --color-mist: #8e98a6;
+  --color-gold: #c8aa6e;
+  --color-gold-soft: #d8bf8c;
+
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: Georgia, "Times New Roman", serif;
+}
+
+:root {
+  color-scheme: dark;
+}
