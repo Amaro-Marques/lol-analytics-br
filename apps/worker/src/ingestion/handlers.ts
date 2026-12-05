@@ -222,9 +222,6 @@ export async function handleMatch(
   const mapped = mapMatch(dto, input.region);
   if (!mapped.ok) return { status: "skipped", reason: mapped.reason };
 
-  const inserted = await saveMatch(deps.db, mapped.value.match, mapped.value.participants);
-  if (!inserted) return { status: "exists" };
-
   const now = deps.now();
   const childDepth = input.depth + 1;
   const players: PlayerInsert[] = mapped.value.puuids.map((puuid) => ({
@@ -233,7 +230,11 @@ export async function handleMatch(
     discoveredDepth: childDepth,
     lastSeenAt: now,
   }));
-  for (const group of chunk(players)) await upsertPlayers(deps.db, group);
+
+  // Partida, participantes e jogadores na mesma transação: se os jogadores falham, a partida
+  // também é desfeita e a nova tentativa grava tudo (ver saveMatch).
+  const inserted = await saveMatch(deps.db, mapped.value.match, mapped.value.participants, players);
+  if (!inserted) return { status: "exists" };
 
   const expanded = childDepth <= deps.config.maxDepth;
   if (expanded) {

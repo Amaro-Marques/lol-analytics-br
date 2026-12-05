@@ -9,6 +9,7 @@ import {
   getLastFetchedAt,
   markFetched,
   MATCH_IDS_KIND,
+  type PlayerInsert,
   saveMatch,
   upsertPlayers,
   upsertRanks,
@@ -99,6 +100,53 @@ describe("saveMatch", () => {
     const [stored] = await db.select().from(matches);
     expect(stored?.durationSeconds).toBe(1800);
     expect(await db.select().from(matchParticipants)).toHaveLength(1);
+  });
+
+  it("grava os jogadores junto com a partida", async () => {
+    const db = await createTestDb();
+
+    await saveMatch(
+      db,
+      match,
+      [participant],
+      [{ puuid: "puuid-1", region: "br1", discoveredDepth: 1 }],
+    );
+
+    const [stored] = await db.select().from(players);
+    expect(stored?.puuid).toBe("puuid-1");
+    expect(stored?.discoveredDepth).toBe(1);
+  });
+
+  it("desfaz a partida quando os jogadores não podem ser gravados", async () => {
+    const db = await createTestDb();
+    // region é NOT NULL: essa linha faz o insert de jogadores falhar depois de a partida ser gravada.
+    const invalidPlayer = { puuid: "puuid-x", region: null } as unknown as PlayerInsert;
+
+    await expect(saveMatch(db, match, [participant], [invalidPlayer])).rejects.toThrow();
+
+    expect(await db.select().from(matches)).toHaveLength(0);
+    expect(await db.select().from(matchParticipants)).toHaveLength(0);
+  });
+
+  it("não toca nos jogadores quando a partida já existe", async () => {
+    const db = await createTestDb();
+    await saveMatch(
+      db,
+      match,
+      [participant],
+      [{ puuid: "puuid-1", region: "br1", discoveredDepth: 1 }],
+    );
+
+    const second = await saveMatch(
+      db,
+      match,
+      [participant],
+      [{ puuid: "puuid-1", region: "br1", discoveredDepth: 0 }],
+    );
+
+    expect(second).toBe(false);
+    const [stored] = await db.select().from(players);
+    expect(stored?.discoveredDepth).toBe(1);
   });
 });
 

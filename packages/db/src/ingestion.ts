@@ -21,6 +21,9 @@ export const MATCH_IDS_KIND = "match_ids";
 /**
  * Cadastra jogadores. Se o puuid já existe, mantém a menor profundidade: um jogador semente
  * (profundidade 0) nunca vira descoberto só porque apareceu numa partida antes.
+ *
+ * As linhas são enviadas ordenadas por puuid. Dois inserts concorrentes com jogadores em comum
+ * travam as linhas sempre na mesma ordem, então não formam ciclo de lock (deadlock).
  */
 export async function upsertPlayers(db: Database, rows: readonly PlayerInsert[]): Promise<void> {
   const unique = new Map<string, PlayerInsert>();
@@ -34,7 +37,7 @@ export async function upsertPlayers(db: Database, rows: readonly PlayerInsert[])
 
   await db
     .insert(players)
-    .values([...unique.values()])
+    .values([...unique.values()].sort(byPuuid))
     .onConflictDoUpdate({
       target: players.puuid,
       set: { discoveredDepth: sql`least(${players.discoveredDepth}, excluded.discovered_depth)` },
@@ -65,13 +68,18 @@ export async function upsertRanks(db: Database, rows: readonly RankInsert[]): Pr
 }
 
 /**
- * Grava a partida e os participantes numa transação. Retorna `false` se a partida já existia,
- * sem tocar nos participantes.
+ * Grava a partida, os participantes e os jogadores numa transação. Retorna `false` se a partida
+ * já existia, sem tocar em participantes nem em jogadores.
+ *
+ * Os jogadores entram na mesma transação: se a gravação deles falhar, a partida também é desfeita.
+ * Assim a nova tentativa do job grava tudo de novo, em vez de achar a partida já gravada e pular
+ * os jogadores.
  */
 export async function saveMatch(
   db: Database,
   match: MatchInsert,
   participants: readonly ParticipantInsert[],
+  playerRows: readonly PlayerInsert[] = [],
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     const inserted = await tx
@@ -87,8 +95,14 @@ export async function saveMatch(
         .values([...participants])
         .onConflictDoNothing();
     }
+    await upsertPlayers(tx, playerRows);
     return true;
   });
+}
+
+function byPuuid(a: PlayerInsert, b: PlayerInsert): number {
+  if (a.puuid === b.puuid) return 0;
+  return a.puuid < b.puuid ? -1 : 1;
 }
 
 /** Devolve, entre os ids informados, os que já estão gravados. */
