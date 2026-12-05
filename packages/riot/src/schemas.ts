@@ -48,7 +48,8 @@ export type LeagueEntryDto = z.infer<typeof leagueEntrySchema>;
 
 /** LEAGUE-V4: lista de Master, Grandmaster e Challenger (`*leagues/by-queue/{queue}`). */
 export const apexLeagueSchema = z.object({
-  leagueId: z.string(),
+  // A resposta real de masterleagues (validada em 2026-12-05) não traz leagueId no topo.
+  leagueId: z.string().optional(),
   tier: z.enum(APEX_TIERS),
   queue: z.string(),
   name: z.string().optional(),

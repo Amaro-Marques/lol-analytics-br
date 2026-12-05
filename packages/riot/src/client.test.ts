@@ -161,4 +161,28 @@ describe("createRiotClient", () => {
     await second;
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("sem resposta dentro do timeout, a chamada é cancelada e vira RiotNetworkError", async () => {
+    vi.useRealTimers();
+    // Um fetch que nunca responde e só rejeita quando o sinal é cancelado, como o real.
+    const fetchMock = vi.fn<FetchLike>(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+    const client = createRiotClient({
+      apiKey: "k",
+      fetch: fetchMock,
+      timeoutMs: 20,
+      maxRetries: 0,
+    });
+
+    await expect(client.getSummonerByPuuid(SUMMONER_ARGS)).rejects.toBeInstanceOf(RiotNetworkError);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
 });

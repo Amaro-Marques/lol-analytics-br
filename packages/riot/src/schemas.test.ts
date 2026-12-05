@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leagueEntrySchema, matchSchema } from "./schemas";
+import { apexLeagueSchema, leagueEntrySchema, matchSchema } from "./schemas";
 
 const perks = {
   statPerks: { defense: 5002, flex: 5008, offense: 5005 },
@@ -73,6 +73,18 @@ describe("matchSchema", () => {
 
   it("descarta campos extras sem falhar", () => {
     expect(matchSchema.safeParse({ ...match, campoNovo: 1 }).success).toBe(true);
+  });
+});
+
+describe("apexLeagueSchema", () => {
+  it("aceita a lista apex real, que vem sem leagueId no topo", () => {
+    const result = apexLeagueSchema.safeParse({
+      tier: "MASTER",
+      queue: "RANKED_SOLO_5x5",
+      entries: [{ puuid: "puuid-1", leaguePoints: 300, rank: "I", wins: 40, losses: 30 }],
+    });
+
+    expect(result.success).toBe(true);
   });
 });
 
