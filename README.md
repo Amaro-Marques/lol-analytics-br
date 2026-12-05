@@ -1,2 +1,77 @@
 # lol-analytics-br
+
 Site de analytics, estudo e consulta de builds meta para League of Legends, inspirado em OP.GG, Lolalytics e Porofessor.gg, usando a API oficial da Riot Games como fonte de dados.
+
+> LoL Analytics BR não é endossado pela Riot Games e não reflete as opiniões da Riot Games ou de qualquer pessoa oficialmente envolvida na produção ou gerenciamento de League of Legends. League of Legends e Riot Games são marcas ou marcas registradas da Riot Games, Inc.
+
+## Status
+
+**Fase 0 (Fundação) concluída.** O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Requisitos
+
+- Node.js 22.9 ou superior (o [.nvmrc](.nvmrc) indica 22).
+- pnpm 12.26.0, fixado em `packageManager`. Instale com `corepack` ou diretamente.
+- Docker, para Postgres e Redis locais.
+
+## Setup local
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Preencha `RIOT_API_KEY` no `.env`. Depois:
+
+```powershell
+docker compose up -d
+```
+
+```powershell
+pnpm install
+```
+
+```powershell
+pnpm dev:web
+```
+
+O site fica em http://localhost:3000. A API de saúde responde em `/api/health`.
+
+## Comandos principais
+
+| Comando           | O que faz                                                          |
+| ----------------- | ------------------------------------------------------------------ |
+| `pnpm dev:web`    | Site em modo de desenvolvimento                                    |
+| `pnpm dev:worker` | Worker: valida a configuração e encerra (ingestão entra na Fase 2) |
+| `pnpm build`      | Build de produção do site                                          |
+| `pnpm check`      | Formatação, lint, typecheck e testes                               |
+| `pnpm test`       | Testes unitários (Vitest)                                          |
+
+## Estrutura
+
+```text
+apps/
+  web/          Next.js (App Router, Tailwind v4): UI e route handlers
+  worker/       Ingestão e agregação (BullMQ na Fase 2)
+packages/
+  shared/       Registro de regiões, elos, roles e validação de env (Zod)
+  db/           Schema Drizzle e migrations (Fase 1)
+  riot/         Cliente da Riot API (Fase 1)
+docs/
+  PROMPT.md     Roteiro do projeto
+  DECISIONS.md  Decisões técnicas (contexto, decisão, consequência)
+.claude/skills/ Skills do projeto (smart-commit, supabase-postgres, vercel-react, web-design-guidelines)
+```
+
+## Variáveis de ambiente
+
+Todas estão documentadas em [.env.example](.env.example). São validadas com Zod no boot. Com um valor ausente ou inválido, o processo para com a lista de problemas.
+
+- `RIOT_API_KEY`: chave da Riot Developer Portal. Nunca commitar nem expor ao client.
+- `DATABASE_URL`, `REDIS_URL`: conexões de Postgres e Redis.
+- `INGEST_REGIONS`: regiões ingeridas, separadas por vírgula (padrão `br1`). Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts).
+- `INGEST_MIN_TIER`: elo mínimo para a ingestão (padrão `DIAMOND`).
+
+## Qualidade
+
+- CI em [.github/workflows/ci.yml](.github/workflows/ci.yml): formatação, lint, typecheck, testes e build.
+- TypeScript em modo `strict`, ESLint e Prettier na raiz.
