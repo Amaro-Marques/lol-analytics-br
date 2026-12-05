@@ -1,0 +1,164 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRiotClient, type FetchLike } from "./client";
+import { RiotApiError, RiotNetworkError, RiotResponseError } from "./errors";
+
+const SUMMONER = {
+  puuid: "puuid-1",
+  profileIconId: 4,
+  revisionDate: 1_700_000_000_000,
+  summonerLevel: 300,
+};
+
+const SUMMONER_ARGS = { region: "br1", puuid: "puuid-1", priority: "user" } as const;
+
+function json(body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+}
+
+function status(code: number, headers: Record<string, string> = {}): Response {
+  return new Response(null, { status: code, headers });
+}
+
+/** Responde, na ordem, com cada item: um Response, ou um Error que vira falha de rede. */
+function scriptedFetch(...steps: (Response | Error)[]) {
+  const queue = [...steps];
+  return vi.fn<FetchLike>(async () => {
+    const next = queue.shift();
+    if (next === undefined) throw new Error("fetch chamado mais vezes que o esperado");
+    if (next instanceof Error) throw next;
+    return next;
+  });
+}
+
+describe("createRiotClient", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("envia a chave no header e usa o host da plataforma no SUMMONER-V4", async () => {
+    const fetchMock = scriptedFetch(json(SUMMONER));
+    const client = createRiotClient({ apiKey: "RGAPI-teste", fetch: fetchMock });
+
+    const summoner = await client.getSummonerByPuuid(SUMMONER_ARGS);
+
+    expect(summoner.summonerLevel).toBe(300);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://br1.api.riotgames.com/lol/summoner/v4/summoners/by-puuid/puuid-1",
+      expect.objectContaining({
+        headers: expect.objectContaining({ "X-Riot-Token": "RGAPI-teste" }),
+      }),
+    );
+  });
+
+  it("usa o cluster regional da região no ACCOUNT-V1 e codifica o Riot ID", async () => {
+    const fetchMock = scriptedFetch(json({ puuid: "p", gameName: "Foo Bar", tagLine: "BR1" }));
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    await client.getAccountByRiotId({
+      region: "kr",
+      gameName: "Foo Bar",
+      tagLine: "BR1",
+      priority: "user",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://asia.api.riotgames.com/riot/account/v1/accounts/by-riot-id/Foo%20Bar/BR1",
+      expect.anything(),
+    );
+  });
+
+  it("resposta fora do schema vira RiotResponseError e não é repetida", async () => {
+    const fetchMock = scriptedFetch(json({ puuid: "" }));
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    await expect(client.getSummonerByPuuid(SUMMONER_ARGS)).rejects.toBeInstanceOf(
+      RiotResponseError,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("erro 4xx não é repetido", async () => {
+    const fetchMock = scriptedFetch(status(404));
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    await expect(client.getSummonerByPuuid(SUMMONER_ARGS)).rejects.toMatchObject({ status: 404 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("429 espera o Retry-After informado e tenta de novo", async () => {
+    const fetchMock = scriptedFetch(
+      status(429, { "Retry-After": "2", "X-Rate-Limit-Type": "application" }),
+      json(SUMMONER),
+    );
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    const promise = client.getSummonerByPuuid(SUMMONER_ARGS);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(promise).resolves.toMatchObject({ summonerLevel: 300 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("5xx é repetido com backoff e falha ao esgotar as tentativas", async () => {
+    const fetchMock = scriptedFetch(status(503), status(503), status(503));
+    const client = createRiotClient({
+      apiKey: "k",
+      fetch: fetchMock,
+      maxRetries: 2,
+      random: () => 0,
+    });
+
+    const failure = client.getSummonerByPuuid(SUMMONER_ARGS).catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+
+    const error = await failure;
+    expect(error).toBeInstanceOf(RiotApiError);
+    expect((error as RiotApiError).status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("falha de rede é repetida e a chamada seguinte funciona", async () => {
+    const fetchMock = scriptedFetch(new TypeError("fetch failed"), json(SUMMONER));
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock, random: () => 0 });
+
+    const promise = client.getSummonerByPuuid(SUMMONER_ARGS);
+    await vi.runAllTimersAsync();
+
+    await expect(promise).resolves.toMatchObject({ summonerLevel: 300 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("falha de rede sem tentativas restantes vira RiotNetworkError", async () => {
+    const fetchMock = scriptedFetch(new TypeError("fetch failed"));
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock, maxRetries: 0 });
+
+    await expect(client.getSummonerByPuuid(SUMMONER_ARGS)).rejects.toBeInstanceOf(RiotNetworkError);
+  });
+
+  it("lê X-App-Rate-Limit da resposta e espera a janela informada pela Riot", async () => {
+    const fetchMock = scriptedFetch(json(SUMMONER, { "X-App-Rate-Limit": "1:1" }), json(SUMMONER));
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    await client.getSummonerByPuuid(SUMMONER_ARGS);
+    const second = client.getSummonerByPuuid(SUMMONER_ARGS);
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await second;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

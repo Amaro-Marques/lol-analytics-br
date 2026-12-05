@@ -6,7 +6,7 @@ Site de analytics, estudo e consulta de builds meta para League of Legends, insp
 
 ## Status
 
-**Fase 0 (Fundação) concluída.** O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
+**Fases 0 e 1 concluídas:** fundação, cliente da Riot com rate limit e schema do banco. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Requisitos
 
@@ -38,13 +38,14 @@ O site fica em http://localhost:3000. A API de saúde responde em `/api/health`.
 
 ## Comandos principais
 
-| Comando           | O que faz                                                          |
-| ----------------- | ------------------------------------------------------------------ |
-| `pnpm dev:web`    | Site em modo de desenvolvimento                                    |
-| `pnpm dev:worker` | Worker: valida a configuração e encerra (ingestão entra na Fase 2) |
-| `pnpm build`      | Build de produção do site                                          |
-| `pnpm check`      | Formatação, lint, typecheck e testes                               |
-| `pnpm test`       | Testes unitários (Vitest)                                          |
+| Comando                             | O que faz                                                          |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `pnpm dev:web`                      | Site em modo de desenvolvimento                                    |
+| `pnpm dev:worker`                   | Worker: valida a configuração e encerra (ingestão entra na Fase 2) |
+| `pnpm build`                        | Build de produção do site                                          |
+| `pnpm check`                        | Formatação, lint, typecheck e testes                               |
+| `pnpm test`                         | Testes unitários (Vitest)                                          |
+| `pnpm --filter @lol/db db:generate` | Gera a migration Drizzle depois de mudar o schema                  |
 
 ## Estrutura
 
@@ -54,8 +55,8 @@ apps/
   worker/       Ingestão e agregação (BullMQ na Fase 2)
 packages/
   shared/       Registro de regiões, elos, roles e validação de env (Zod)
-  db/           Schema Drizzle e migrations (Fase 1)
-  riot/         Cliente da Riot API (Fase 1)
+  db/           Schema Drizzle e migrations do Postgres
+  riot/         Cliente da Riot API: rate limit por região, retry, prioridade e schemas Zod
 docs/
   PROMPT.md     Roteiro do projeto
   DECISIONS.md  Decisões técnicas (contexto, decisão, consequência)
