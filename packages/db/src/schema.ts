@@ -1,0 +1,136 @@
+/**
+ * Schema do Postgres (Drizzle). Convenções:
+ * - chave gerada pelo banco (`bigint` identity) quando a chave é nossa;
+ * - `text` quando a chave é o id natural da Riot (`match_id`, `puuid`), o que torna a ingestão
+ *   idempotente pela própria chave (`insert ... on conflict do nothing`);
+ * - toda tabela tem `region`: dados e limites da Riot são por região (PROMPT §5.3);
+ * - `timestamptz` para datas, `numeric(10,2)` para decimais, nomes em snake_case minúsculo.
+ *
+ * Índices de FK: a coluna FK fica como primeira coluna de um índice único ou composto, que já
+ * atende a busca pela chave estrangeira. Ver docs/DECISIONS.md (013).
+ */
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
+
+/** Partida. A chave é o `matchId` da Riot, então reingerir a mesma partida não duplica nada. */
+export const matches = pgTable(
+  "matches",
+  {
+    matchId: text("match_id").primaryKey(),
+    region: text("region").notNull(),
+    queueId: integer("queue_id").notNull(),
+    /** Patch derivado de `game_version`: "16.10.123" vira "16.10". */
+    patch: text("patch").notNull(),
+    gameVersion: text("game_version").notNull(),
+    durationSeconds: integer("duration_seconds").notNull(),
+    startedAt: timestamptz("started_at").notNull(),
+    /** 100 (azul) ou 200 (vermelho). */
+    winnerTeamId: integer("winner_team_id").notNull(),
+    /** Elo médio dos participantes. Preenchido pela ingestão (Fase 2). */
+    avgEloScore: numeric("avg_elo_score", { precision: 10, scale: 2 }),
+    ingestedAt: timestamptz("ingested_at").notNull().defaultNow(),
+  },
+  (table) => [index("matches_region_patch_queue_idx").on(table.region, table.patch, table.queueId)],
+);
+
+/** Participação de um jogador numa partida. Uma linha por (partida, puuid). */
+export const matchParticipants = pgTable(
+  "match_participants",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    matchId: text("match_id")
+      .notNull()
+      .references(() => matches.matchId, { onDelete: "cascade" }),
+    region: text("region").notNull(),
+    /** Repetido de `matches` para as consultas de agregação por patch sem join. */
+    patch: text("patch").notNull(),
+    puuid: text("puuid").notNull(),
+    teamId: integer("team_id").notNull(),
+    championId: integer("champion_id").notNull(),
+    /** TOP, JUNGLE, MIDDLE, BOTTOM ou UTILITY. Nulo quando a Riot não informa a posição. */
+    role: text("role"),
+    /** Ids dos dois feitiços de invocador. */
+    spells: integer("spells").array().notNull(),
+    /** Runas (árvores principal e secundária, status) como vêm da Riot. */
+    runes: jsonb("runes").notNull(),
+    /** Itens finais, na ordem item0 a item6 (zero quando o slot está vazio). */
+    items: integer("items").array().notNull(),
+    /** Ordem de habilidades (timeline). Preenchido na Fase 2 se a timeline for coletada. */
+    skillOrder: text("skill_order"),
+    win: boolean("win").notNull(),
+  },
+  (table) => [
+    uniqueIndex("match_participants_match_puuid_uidx").on(table.matchId, table.puuid),
+    index("match_participants_puuid_idx").on(table.puuid),
+    index("match_participants_meta_idx").on(
+      table.region,
+      table.patch,
+      table.championId,
+      table.role,
+    ),
+  ],
+);
+
+/** Jogador conhecido. `puuid` é o id da Riot, usado como chave. */
+export const players = pgTable("players", {
+  puuid: text("puuid").primaryKey(),
+  region: text("region").notNull(),
+  /** Riot ID no formato "Nome#TAG", para exibição. */
+  riotId: text("riot_id"),
+  summonerLevel: integer("summoner_level"),
+  lastSeenAt: timestamptz("last_seen_at"),
+});
+
+/** Rank de um jogador numa fila. Uma linha por (jogador, fila). */
+export const playerRanks = pgTable(
+  "player_ranks",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    puuid: text("puuid")
+      .notNull()
+      .references(() => players.puuid, { onDelete: "cascade" }),
+    region: text("region").notNull(),
+    queue: text("queue").notNull(),
+    tier: text("tier").notNull(),
+    /** Nulo em Master, Grandmaster e Challenger, que não têm divisão. */
+    division: text("division"),
+    lp: integer("lp").notNull(),
+    wins: integer("wins").notNull(),
+    losses: integer("losses").notNull(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("player_ranks_puuid_queue_uidx").on(table.puuid, table.queue),
+    index("player_ranks_ladder_idx").on(table.region, table.queue, table.tier, table.division),
+  ],
+);
+
+/** Cursor e progresso da ingestão. Uma linha por (região, tipo de trabalho, escopo). */
+export const ingestionState = pgTable(
+  "ingestion_state",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    region: text("region").notNull(),
+    /** Tipo de trabalho, ex.: "ladder_seed" ou "match_ids". */
+    kind: text("kind").notNull(),
+    /** Escopo do trabalho, ex.: "RANKED_SOLO_5x5:DIAMOND:I" ou um puuid. */
+    scope: text("scope").notNull(),
+    cursor: text("cursor"),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("ingestion_state_region_kind_scope_uidx").on(table.region, table.kind, table.scope),
+  ],
+);

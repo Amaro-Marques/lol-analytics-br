@@ -1,0 +1,87 @@
+# Decisões técnicas
+
+Formato curto: contexto, decisão, consequência. Novas decisões entram no fim, com número sequencial.
+
+## 001 — Monorepo com pnpm workspaces
+
+- **Contexto:** o roteiro pede web, worker e pacotes compartilhados no mesmo repositório (PROMPT §3).
+- **Decisão:** pnpm 12.26.0, fixado em `packageManager`. Os pacotes internos (`@lol/*`) são publicados como fonte TypeScript, sem etapa de build. `packages/shared` expõe subpaths em `exports` (ex.: `@lol/shared/regions`) em vez de um barrel.
+- **Consequência:** o Next compila `@lol/shared` por `transpilePackages`, e o worker roda com `tsx`. Importar `@lol/shared/regions` no client não puxa o Zod.
+
+## 002 — TypeScript 6.0.3, não 7.x
+
+- **Contexto:** `typescript-eslint` 8.74 e `eslint-config-next` 16.5 declaram peer `typescript >=4.8.4 <6.1.0`. A série 7.x fica fora desse intervalo.
+- **Decisão:** `typescript` fixado em `6.0.3`.
+- **Consequência:** reavaliar quando os plugins de lint suportarem TypeScript 7.
+
+## 003 — ESLint 9, não 10
+
+- **Contexto:** `eslint-config-next` 16.5 traz `eslint-plugin-import`, `jsx-a11y` e `react`, que declaram peer `eslint <= 9`. Com ESLint 10 o `pnpm install` acusa peer não atendido.
+- **Decisão:** `eslint` e `@eslint/js` em `^9.39.5`.
+- **Consequência:** migrar para ESLint 10 quando o ecossistema do Next suportar. O pnpm exibe aviso de deprecação para `eslint@9.39.5`, que deve ser acompanhado.
+
+## 004 — Registro central de regiões
+
+- **Contexto:** o roteiro exige multi-região sem código fixo (PROMPT §5.3). A página oficial da API (`developer.riotgames.com/docs/lol`), lida em 2026-12-05, lista 16 plataformas: `br1`, `la1`, `la2`, `na1`, `kr`, `jp1`, `euw1`, `eun1`, `tr1`, `ru`, `oc1`, `ph2`, `sg2`, `th2`, `tw2`, `vn2`. A página não lista `me1`.
+- **Decisão:** [packages/shared/src/regions.ts](../packages/shared/src/regions.ts) registra essas 16 plataformas, com cluster de roteamento e `enabled`. `INGEST_REGIONS` aceita apenas ids habilitados.
+- **Consequência:** adicionar uma região é cadastrar a entrada e incluí-la em `INGEST_REGIONS`, sem mudar schema nem lógica.
+- **Pendência, parcialmente resolvida na Fase 1:** o Reference de ACCOUNT-V1 lista AMERICAS, ASIA e EUROPE como roteamento regional. O de MATCH-V5 lista também SEA. Os seletores de plataforma de SUMMONER-V4 e LEAGUE-V4 incluem `me1` e não incluem `ph2`, o que diverge da lista desta decisão. Continuam em aberto o cluster de `me1` e de `ph2`, e se ACCOUNT-V1 aceita o cluster `sea` para OC1, SG2, TH2, TW2 e VN2. A ingestão da Fase 1 usa só `br1` (americas), então isso não bloqueia nada agora. Confirmar antes de ativar uma região do cluster `sea`.
+
+## 005 — Validação de env com Zod no boot
+
+- **Contexto:** PROMPT §10 exige validação no boot de `RIOT_API_KEY`, `DATABASE_URL` e `REDIS_URL`.
+- **Decisão:** `parseServerEnv` em `@lol/shared/env`. O web valida em `src/instrumentation.ts`, então falha ao iniciar. O worker valida no bootstrap. Padrões: `INGEST_REGIONS=br1`, `INGEST_MIN_TIER=DIAMOND`.
+- **Consequência:** nenhum componente client importa `@lol/shared/env`. Para reforçar isso, o pacote `server-only` pode entrar mais tarde.
+
+## 006 — Carregar o `.env` da raiz sem dependência extra
+
+- **Contexto:** o Next só lê `.env` dentro da pasta do app. O worker não lê nada sozinho.
+- **Decisão:** os scripts usam `node --env-file-if-exists=../../.env`. O Node 22.9+ tem a flag nativa.
+- **Consequência:** `engines.node` fica em `>=22.9.0`. Sem `.env` o processo segue, usando só o ambiente do shell.
+
+## 007 — Postgres 17 e Redis 7 em Docker Compose
+
+- **Contexto:** PROMPT §2 pede Postgres (Neon ou Supabase em produção) e Redis.
+- **Decisão:** [docker-compose.yml](../docker-compose.yml) sobe `postgres:17-alpine` e `redis:7-alpine`, com portas presas em `127.0.0.1`. As credenciais são só de dev local.
+- **Pendência:** o Docker não estava disponível no ambiente em que a Fase 0 foi montada, então o compose não foi executado. Validar com `docker compose up -d`.
+
+## 008 — shadcn/ui entra com o primeiro componente
+
+- **Contexto:** PROMPT §2 define shadcn/ui, mas nenhum componente é usado na Fase 0.
+- **Decisão:** sem `components.json` e sem `clsx`/`tailwind-merge` por enquanto. A inicialização acontece com o primeiro componente, via `shadcn init`.
+- **Consequência:** evita dependências sem uso. A home usa apenas HTML e Tailwind.
+
+## 009 — Tokens de cor em `@theme` (Tailwind v4)
+
+- **Contexto:** o brief fixa tema escuro com acento dourado (`#c8aa6e`) e sem fonte externa.
+- **Decisão:** tokens `ink`, `panel`, `line`, `parchment`, `mist`, `gold` e `gold-soft` em [apps/web/src/app/globals.css](../apps/web/src/app/globals.css). Títulos usam uma pilha serif do sistema, e o corpo, uma pilha sans do sistema.
+- **Consequência:** contraste medido: texto secundário 6.05–6.66:1 e botão 8.74:1, acima de AA.
+
+## 010 — Build scripts liberados por allowlist
+
+- **Contexto:** o pnpm 12 bloqueia scripts de instalação de dependências por padrão.
+- **Decisão:** apenas `esbuild` está em `allowBuilds` ([pnpm-workspace.yaml](../pnpm-workspace.yaml)). Outras dependências que precisarem de script devem ser aprovadas uma a uma.
+
+## 011 — Vitest 5 com um config na raiz
+
+- **Decisão:** [vitest.config.ts](../vitest.config.ts) cobre `packages/*/src` e `apps/*/src`. Os testes da Fase 0 cobrem o registro de regiões e a validação de env.
+- **Consequência:** os testes unitários do rate limiter e do parser da Riot (Fase 1) entram no mesmo config.
+
+## 012 — Repositório em SHA-256 exige `GIT_DEFAULT_HASH` no CI
+
+- **Contexto:** o repositório usa `extensions.objectformat=sha256`. O `git init` do runner cria SHA-1 por padrão, e o `actions/checkout@v4` falhava com `couldn't find remote ref`, mesmo com a ref de merge existindo.
+- **Decisão:** o job do CI define `GIT_DEFAULT_HASH: sha256` ([ci.yml](../.github/workflows/ci.yml)). Assim o checkout cria um repositório compatível sem trocar de action.
+- **Consequência:** ferramentas locais que criem repositórios novos com outro formato não se comunicam com este remoto. Ao clonar, confirme `git rev-parse --show-object-format` com resultado `sha256`.
+
+## 013 — Cliente Riot com limites por região e método
+
+- **Contexto:** o roteiro exige rate limit por região e por método, retry com backoff em 429 e 5xx (sem repetir 4xx) e prioridade para chamadas de usuário. A página de portal, lida em 2026-12-05, descreve três tipos de limite (application, method e service), todos por região, e confirma `Retry-After` e `X-Rate-Limit-Type` no 429. Ela não nomeia `X-App-Rate-Limit`, `X-Method-Rate-Limit` nem o header da chave (`X-Riot-Token`).
+- **Decisão:** [packages/riot](../packages/riot) é o único ponto de chamada à Riot. Cada região (plataforma) tem um bucket de app e um bucket por endpoint. As janelas vêm de `X-App-Rate-Limit` e `X-Method-Rate-Limit` (formato `limite:segundos`), com os limites da chave de desenvolvimento (20/1s e 100/120s) até a primeira resposta. Um 429 bloqueia pelo `Retry-After` o bucket indicado em `X-Rate-Limit-Type` (os dois, se o header faltar). 5xx e falha de rede repetem com backoff exponencial e jitter, com espera de até 8 s. Outros 4xx não são repetidos. A fila de espera atende `user` antes de `ingest`, por ordem de chegada dentro de cada prioridade.
+- **Consequência:** o bucket de app é por plataforma, mesmo quando a chamada usa o host regional. A documentação lida não diz se o limite é compartilhado entre plataformas do mesmo cluster, então isso precisa ser confirmado. `X-Riot-Token`, `X-App-Rate-Limit` e `X-Method-Rate-Limit` ainda não foram confirmados numa chamada real: validar com a chave de desenvolvimento antes da Fase 2. Na ladder (`entries/{queue}/{tier}/{division}`), `puuid` é opcional no schema. A Fase 2 depende dele, então precisa confirmar que a resposta o traz.
+
+## 014 — Schema Postgres e testes com PGlite
+
+- **Contexto:** o roteiro define o modelo (PROMPT §6). A skill de Postgres do Supabase pede chaves `bigint` identity, tipos explícitos, índices em chaves estrangeiras e inserção idempotente. O Docker não está disponível na máquina de desenvolvimento, então os testes não usam o Postgres do compose.
+- **Decisão:** `matches` e `players` usam o id da Riot como chave (`match_id` e `puuid`), o que deixa a ingestão idempotente pela própria chave. As demais tabelas usam identity `bigint`. Todas têm `region`, porque limites e filas são por região. `match_participants` repete `patch` para cumprir o índice `(patch, champion_id, role)` previsto no roteiro, com `region` à frente. A migration é gerada pelo drizzle-kit em [packages/db/migrations](../packages/db/migrations). Os testes aplicam essa migration num PGlite em memória, então o SQL testado é o que vai para o banco.
+- **Consequência:** a FK de `match_participants.match_id` fica coberta pelo índice único `(match_id, puuid)`, e a de `player_ranks.puuid` pelo índice `(puuid, queue)`. `match_participants.puuid` não tem FK para `players`, porque um participante pode aparecer antes do jogador ser cadastrado. Alterar o schema exige `pnpm --filter @lol/db db:generate` e revisar o SQL gerado. A pasta de migrations fica fora do Prettier. O driver de conexão ainda não está instalado: entra na Fase 2, junto com a ingestão.
+- **Pendência:** aplicar as migrations no Postgres real com `docker compose up -d` e confirmar que sobem sem erro.
