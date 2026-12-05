@@ -1,0 +1,13 @@
+{
+  "name": "@lol/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Schema Drizzle, migrations e queries compartilhadas. Schema chega na Fase 1.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

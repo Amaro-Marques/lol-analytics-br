@@ -1,0 +1,13 @@
+{
+  "name": "@lol/riot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cliente da Riot API (rate limit, retry, prioridade, tipos Zod). Chega na Fase 1.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

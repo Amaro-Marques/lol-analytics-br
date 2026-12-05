@@ -1,0 +1,19 @@
+{
+  "name": "@lol/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Worker de ingestão e agregação (BullMQ). Fase 0: bootstrap e validação de config.",
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lol/shared": "workspace:*",
+    "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}
