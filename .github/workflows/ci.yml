@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      # Valores fictícios só para validar env e fazer o build. Nunca colocar segredos reais aqui.
+      RIOT_API_KEY: RGAPI-ci-placeholder
+      DATABASE_URL: postgres://lol:lol@localhost:5432/lol_analytics
+      REDIS_URL: redis://localhost:6379
+      INGEST_REGIONS: br1
+      INGEST_MIN_TIER: DIAMOND
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Formatação
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Testes
+        run: pnpm test
+
+      - name: Build do site
+        run: pnpm build
