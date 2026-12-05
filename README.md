@@ -6,7 +6,7 @@ Site de analytics, estudo e consulta de builds meta para League of Legends, insp
 
 ## Status
 
-**Fases 0 e 1 concluídas.** A Fase 2 (ingestão de semente, ids e partidas via BullMQ) está em revisão. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
+**Fases 0 e 1 concluídas.** A Fase 2 (ingestão via BullMQ) está no `develop`, sem validação com Redis e Postgres reais ainda. A Fase 3 (agregação por patch) está em revisão. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Requisitos
 
@@ -52,9 +52,9 @@ O site fica em http://localhost:3000. A API de saúde responde em `/api/health`.
 ```text
 apps/
   web/          Next.js (App Router, Tailwind v4): UI e route handlers
-  worker/       Ingestão da Riot API em BullMQ: semente, ids e partidas
+  worker/       Ingestão da Riot API e agregação por patch, em BullMQ
 packages/
-  shared/       Registro de regiões, elos, roles e validação de env (Zod)
+  shared/       Registro de regiões, elos, roles, validação de env (Zod) e fórmulas de estatística
   db/           Schema Drizzle e migrations do Postgres
   riot/         Cliente da Riot API: rate limit por região, retry, prioridade e schemas Zod
 docs/
@@ -72,7 +72,7 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 - `INGEST_REGIONS`: regiões ingeridas, separadas por vírgula (padrão `br1`). Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts).
 - `INGEST_MIN_TIER`: elo mínimo para a ingestão (padrão `DIAMOND`).
 
-Os parâmetros da ingestão (profundidade, janela de partidas, intervalos e concorrência) ficam em [apps/worker/src/config.ts](apps/worker/src/config.ts), para não crescer a lista de variáveis. Rode um único processo de worker por ambiente: o rate limit do cliente Riot fica em memória, e dois processos somariam o limite.
+Os parâmetros da ingestão e da agregação (profundidade, janela de partidas, intervalos, amostra mínima e concorrência) ficam em [apps/worker/src/config.ts](apps/worker/src/config.ts), para não crescer a lista de variáveis. Rode um único processo de worker por ambiente: o rate limit do cliente Riot fica em memória, e dois processos somariam o limite.
 
 ## Qualidade
 

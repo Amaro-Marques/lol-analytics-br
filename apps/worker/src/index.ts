@@ -7,7 +7,13 @@ import pino from "pino";
 import { DEFAULT_INGEST_CONFIG } from "./config";
 import type { HandlerDeps } from "./ingestion/handlers";
 import { createMetrics } from "./metrics";
-import { createEnqueue, createIngestQueue, scheduleSeeds, startIngestWorker } from "./queue";
+import {
+  createEnqueue,
+  createIngestQueue,
+  scheduleAggregation,
+  scheduleSeeds,
+  startIngestWorker,
+} from "./queue";
 import { startReporter } from "./reporter";
 
 const logger = pino({ name: "worker", level: "info" });
@@ -45,10 +51,12 @@ async function main(): Promise<void> {
     logger,
   });
   await scheduleSeeds(queue, env.INGEST_REGIONS, config.seedIntervalMs);
-  // O agendador só cria a primeira semente após um intervalo: uma semente imediata deixa dados
-  // disponíveis logo após o boot.
+  await scheduleAggregation(queue, env.INGEST_REGIONS, config.aggregateIntervalMs);
+  // O agendador só cria o primeiro job após um intervalo: um job imediato deixa dados disponíveis
+  // logo após o boot.
   for (const region of env.INGEST_REGIONS) {
     await enqueue({ name: "seed", data: { region } });
+    await enqueue({ name: "aggregate", data: { region } });
   }
   const stopReporter = startReporter({
     queue,

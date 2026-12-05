@@ -8,6 +8,7 @@
     "./regions": "./src/regions.ts",
     "./tiers": "./src/tiers.ts",
     "./roles": "./src/roles.ts",
+    "./stats": "./src/stats.ts",
     "./env": "./src/env.ts"
   },
   "scripts": {

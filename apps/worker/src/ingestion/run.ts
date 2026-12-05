@@ -1,6 +1,7 @@
 import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { HandlerDeps } from "./handlers";
 import { handleMatch, handleMatchIds, handleSeed } from "./handlers";
+import { aggregateRegion } from "../aggregation/aggregate";
 import type { IngestJob } from "./jobs";
 
 /**
@@ -17,6 +18,9 @@ export async function runIngestJob(deps: HandlerDeps, job: IngestJob): Promise<v
       return;
     case "match":
       await handleMatch(deps, job.data);
+      return;
+    case "aggregate":
+      await aggregateRegion(deps.db, job.data.region, deps.config.minSampleGames);
       return;
   }
 }
