@@ -8,3 +8,5 @@ pnpm-lock.yaml
 .claude
 skills-lock.json
 docs/PROMPT.md
+# Gerado pelo drizzle-kit (SQL e JSON de metadados): não reformatar.
+packages/db/migrations
