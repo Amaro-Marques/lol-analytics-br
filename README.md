@@ -6,7 +6,7 @@ Site de analytics, estudo e consulta de builds meta para League of Legends, insp
 
 ## Status
 
-**Fases 0 e 1 concluídas:** fundação, cliente da Riot com rate limit e schema do banco. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
+**Fases 0 e 1 concluídas.** A Fase 2 (ingestão de semente, ids e partidas via BullMQ) está em revisão. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Requisitos
 
@@ -38,21 +38,21 @@ O site fica em http://localhost:3000. A API de saúde responde em `/api/health`.
 
 ## Comandos principais
 
-| Comando                             | O que faz                                                          |
-| ----------------------------------- | ------------------------------------------------------------------ |
-| `pnpm dev:web`                      | Site em modo de desenvolvimento                                    |
-| `pnpm dev:worker`                   | Worker: valida a configuração e encerra (ingestão entra na Fase 2) |
-| `pnpm build`                        | Build de produção do site                                          |
-| `pnpm check`                        | Formatação, lint, typecheck e testes                               |
-| `pnpm test`                         | Testes unitários (Vitest)                                          |
-| `pnpm --filter @lol/db db:generate` | Gera a migration Drizzle depois de mudar o schema                  |
+| Comando                             | O que faz                                             |
+| ----------------------------------- | ----------------------------------------------------- |
+| `pnpm dev:web`                      | Site em modo de desenvolvimento                       |
+| `pnpm dev:worker`                   | Worker de ingestão: precisa de Redis e Postgres no ar |
+| `pnpm build`                        | Build de produção do site                             |
+| `pnpm check`                        | Formatação, lint, typecheck e testes                  |
+| `pnpm test`                         | Testes unitários (Vitest)                             |
+| `pnpm --filter @lol/db db:generate` | Gera a migration Drizzle depois de mudar o schema     |
 
 ## Estrutura
 
 ```text
 apps/
   web/          Next.js (App Router, Tailwind v4): UI e route handlers
-  worker/       Ingestão e agregação (BullMQ na Fase 2)
+  worker/       Ingestão da Riot API em BullMQ: semente, ids e partidas
 packages/
   shared/       Registro de regiões, elos, roles e validação de env (Zod)
   db/           Schema Drizzle e migrations do Postgres
@@ -71,6 +71,8 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 - `DATABASE_URL`, `REDIS_URL`: conexões de Postgres e Redis.
 - `INGEST_REGIONS`: regiões ingeridas, separadas por vírgula (padrão `br1`). Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts).
 - `INGEST_MIN_TIER`: elo mínimo para a ingestão (padrão `DIAMOND`).
+
+Os parâmetros da ingestão (profundidade, janela de partidas, intervalos e concorrência) ficam em [apps/worker/src/config.ts](apps/worker/src/config.ts), para não crescer a lista de variáveis. Rode um único processo de worker por ambiente: o rate limit do cliente Riot fica em memória, e dois processos somariam o limite.
 
 ## Qualidade
 
