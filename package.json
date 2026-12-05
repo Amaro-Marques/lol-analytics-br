@@ -1,0 +1,33 @@
+{
+  "name": "lol-analytics-br",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Analytics e builds meta de League of Legends (BR, Diamond+). Não é endossado pela Riot Games.",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @lol/web dev",
+    "dev:worker": "pnpm --filter @lol/worker dev",
+    "build": "pnpm --filter @lol/web build",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.7",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.0",
+    "eslint-config-prettier": "^10.1.9",
+    "prettier": "^3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
