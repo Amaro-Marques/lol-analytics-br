@@ -15,6 +15,10 @@ export interface IngestConfig {
   readonly refreshAfterMs: number;
   /** Intervalo entre duas sementes (LEAGUE-V4) da mesma região. */
   readonly seedIntervalMs: number;
+  /** Intervalo entre duas agregações da mesma região. */
+  readonly aggregateIntervalMs: number;
+  /** Jogos mínimos de um campeão numa posição para ter limite de Wilson (ver DECISIONS, 018). */
+  readonly minSampleGames: number;
   /** Jobs em paralelo por processo. O rate limit do cliente Riot continua valendo por cima. */
   readonly concurrency: number;
 }
@@ -28,5 +32,7 @@ export const DEFAULT_INGEST_CONFIG: IngestConfig = {
   matchWindowDays: 14,
   refreshAfterMs: 6 * HOUR_MS,
   seedIntervalMs: 6 * HOUR_MS,
+  aggregateIntervalMs: HOUR_MS,
+  minSampleGames: 100,
   concurrency: 8,
 };

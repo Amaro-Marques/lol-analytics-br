@@ -38,21 +38,47 @@ export function createEnqueue(queue: IngestQueue): (job: IngestJob) => Promise<v
 }
 
 /**
- * Uma semente por região, a cada `everyMs`. O upsert mantém um único agendador por região, mesmo
- * quando o worker reinicia.
+ * Um agendador por região, que cria o job a cada `everyMs`. O upsert mantém um único agendador
+ * por região, mesmo quando o worker reinicia.
  */
-export async function scheduleSeeds(
+async function scheduleEachRegion(
+  queue: IngestQueue,
+  regions: readonly RegionId[],
+  everyMs: number,
+  toJob: (region: RegionId) => IngestJob,
+): Promise<void> {
+  for (const region of regions) {
+    const job = toJob(region);
+    await queue.upsertJobScheduler(
+      `${job.name}-${region}`,
+      { every: everyMs },
+      { name: job.name, data: job },
+    );
+  }
+}
+
+/** Semente (LEAGUE-V4) por região. */
+export function scheduleSeeds(
   queue: IngestQueue,
   regions: readonly RegionId[],
   everyMs: number,
 ): Promise<void> {
-  for (const region of regions) {
-    await queue.upsertJobScheduler(
-      `seed-${region}`,
-      { every: everyMs },
-      { name: "seed", data: { name: "seed", data: { region } } },
-    );
-  }
+  return scheduleEachRegion(queue, regions, everyMs, (region): IngestJob => ({
+    name: "seed",
+    data: { region },
+  }));
+}
+
+/** Agregação por patch, por região. */
+export function scheduleAggregation(
+  queue: IngestQueue,
+  regions: readonly RegionId[],
+  everyMs: number,
+): Promise<void> {
+  return scheduleEachRegion(queue, regions, everyMs, (region): IngestJob => ({
+    name: "aggregate",
+    data: { region },
+  }));
 }
 
 export interface IngestWorkerOptions {
