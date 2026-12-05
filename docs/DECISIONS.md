@@ -61,6 +61,7 @@ Formato curto: contexto, decisão, consequência. Novas decisões entram no fim,
 
 - **Contexto:** o pnpm 12 bloqueia scripts de instalação de dependências por padrão.
 - **Decisão:** apenas `esbuild` está em `allowBuilds` ([pnpm-workspace.yaml](../pnpm-workspace.yaml)). Outras dependências que precisarem de script devem ser aprovadas uma a uma.
+- **Fase 2:** `msgpackr-extract`, dependência do BullMQ, foi aprovado com `pnpm approve-builds msgpackr-extract`, sem liberar nada em lote.
 
 ## 011 — Vitest 5 com um config na raiz
 
@@ -85,3 +86,21 @@ Formato curto: contexto, decisão, consequência. Novas decisões entram no fim,
 - **Decisão:** `matches` e `players` usam o id da Riot como chave (`match_id` e `puuid`), o que deixa a ingestão idempotente pela própria chave. As demais tabelas usam identity `bigint`. Todas têm `region`, porque limites e filas são por região. `match_participants` repete `patch` para cumprir o índice `(patch, champion_id, role)` previsto no roteiro, com `region` à frente. A migration é gerada pelo drizzle-kit em [packages/db/migrations](../packages/db/migrations). Os testes aplicam essa migration num PGlite em memória, então o SQL testado é o que vai para o banco.
 - **Consequência:** a FK de `match_participants.match_id` fica coberta pelo índice único `(match_id, puuid)`, e a de `player_ranks.puuid` pelo índice `(puuid, queue)`. `match_participants.puuid` não tem FK para `players`, porque um participante pode aparecer antes do jogador ser cadastrado. Alterar o schema exige `pnpm --filter @lol/db db:generate` e revisar o SQL gerado. A pasta de migrations fica fora do Prettier. O driver de conexão ainda não está instalado: entra na Fase 2, junto com a ingestão.
 - **Pendência:** aplicar as migrations no Postgres real com `docker compose up -d` e confirmar que sobem sem erro.
+
+## 015 — Pipeline de ingestão em três passos
+
+- **Contexto:** o roteiro (PROMPT §5.1) pede semente pela LEAGUE-V4, ids de partida por jogador filtrados por fila e janela de tempo, detalhe só para partidas ainda não gravadas, descoberta de novos PUUIDs com limite de profundidade e idempotência.
+- **Decisão:** três tipos de job. `seed` lê a ladder por divisão e as listas apex, a partir de `INGEST_MIN_TIER`. `match-ids` busca os ids da fila 420 nos últimos 14 dias, até 20 por jogador, e enfileira só os que ainda não estão em `matches`. `match` busca o detalhe e grava a partida com os participantes numa transação. A profundidade segue estas regras: sementes têm profundidade 0; participantes de uma partida ficam com a profundidade do jogador de origem + 1; `players.discovered_depth` guarda a menor profundidade já vista. Partidas de profundidade até `maxDepth` (padrão 1) expandem os participantes. A frescura é controlada por `ingestion_state`: a busca de ids de um jogador não se repete antes de 6 h. Partida inexistente (404) vira `not-found`, sem erro. Partida fora da fila 420 ou sem vencedor é recusada, com o motivo registrado no resultado do handler. Os parâmetros ficam em [apps/worker/src/config.ts](../apps/worker/src/config.ts).
+- **Consequência:** `avg_elo_score` fica nulo nesta fase, porque exigiria o elo de cada participante, que não é buscado. A ladder e as listas apex ainda não foram validadas com dados reais: a Fase 2 depende de `puuid` na resposta (ver 013). Entradas sem `puuid` são contadas e ignoradas. Aumentar `maxDepth` multiplica o volume de chamadas à Riot, então exige nova medição.
+
+## 016 — Filas BullMQ: jobId sem `:` e falhas definitivas sem repetição
+
+- **Contexto:** o BullMQ 6.7.12 recusa jobId com `:` (`Custom Id cannot contain :`), exceto no formato legado de repetição, com exatamente três partes. O próprio código do BullMQ marca essa exceção para remoção em versão futura.
+- **Decisão:** as chaves de deduplicação usam `|` como separador (`match-ids|br1|<puuid>` e `match|br1|<matchId>`). Cada job tem 3 tentativas com backoff exponencial de 5 s. Erro definitivo vira `UnrecoverableError`: 4xx da Riot, exceto 429, e resposta fora do schema. 5xx, 429 e falha de rede voltam para a fila. Jobs concluídos são removidos; os que falharam ficam 24 h. A semente tem um agendador por região (`seed-<região>`), a cada 6 h, e uma semente imediata no boot. A concorrência é 8 por processo. Roda um único processo de worker, porque o rate limit do cliente Riot está em memória.
+- **Consequência:** um job que falhou permanece na fila de falhas por 24 h e impede o reenfileiramento do mesmo jobId nesse período. Uma chave expirada (401) falha todos os jobs sem repetição, então o log de falhas precisa ser observado. Escalar para mais de um processo exige rate limit compartilhado, o que fica para depois. Redis não está disponível na máquina de desenvolvimento: a fila não foi executada de ponta a ponta. Foram testados o separador de jobId, a classificação de erro e a janela de métricas.
+
+## 017 — postgres-js com `prepare: false`
+
+- **Contexto:** o Supabase expõe o Postgres por pooler de transação, que não mantém prepared statements entre conexões.
+- **Decisão:** [packages/db/src/client.ts](../packages/db/src/client.ts) usa `postgres` (postgres-js 4.2.0) com `prepare: false` e pool de 5 conexões. Os testes continuam com PGlite.
+- **Consequência:** o driver de runtime não foi validado contra um Postgres real, porque o Docker não está disponível. A primeira execução com um `DATABASE_URL` real é o teste de fumaça. Ainda falta confirmar o comportamento com o pooler de transação do Supabase.

@@ -1,26 +1,94 @@
+import { createRiotClient } from "@lol/riot/client";
+import { createDb } from "@lol/db/client";
+import { parseServerEnv } from "@lol/shared/env";
+import { Redis } from "ioredis";
 import pino from "pino";
 
-import { parseServerEnv } from "@lol/shared/env";
+import { DEFAULT_INGEST_CONFIG } from "./config";
+import type { HandlerDeps } from "./ingestion/handlers";
+import { createMetrics } from "./metrics";
+import { createEnqueue, createIngestQueue, scheduleSeeds, startIngestWorker } from "./queue";
+import { startReporter } from "./reporter";
 
 const logger = pino({ name: "worker", level: "info" });
+const REPORT_INTERVAL_MS = 60_000;
 
 /**
- * Bootstrap do worker. Fase 0: valida a configuração e encerra.
- * A Fase 2 cria as filas BullMQ (por região) e o pipeline de ingestão.
+ * Composição do worker: conexões, cliente Riot, fila, agendador de sementes e relatório. Um
+ * processo por ambiente, porque o rate limit do cliente Riot é controlado em memória.
  */
-function main(): void {
+async function main(): Promise<void> {
   const env = parseServerEnv(process.env);
+  const config = DEFAULT_INGEST_CONFIG;
+
+  const metrics = createMetrics();
+  const { db, close: closeDb } = createDb(env.DATABASE_URL);
+  const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const riot = createRiotClient({ apiKey: env.RIOT_API_KEY, onResponse: metrics.riotResponse });
+  const queue = createIngestQueue(connection);
+  const enqueue = createEnqueue(queue);
+
+  const deps: HandlerDeps = {
+    db,
+    riot,
+    enqueue,
+    config,
+    minTier: env.INGEST_MIN_TIER,
+    now: () => new Date(),
+  };
+
+  const worker = startIngestWorker({
+    connection,
+    deps,
+    concurrency: config.concurrency,
+    metrics,
+    logger,
+  });
+  await scheduleSeeds(queue, env.INGEST_REGIONS, config.seedIntervalMs);
+  // O agendador só cria a primeira semente após um intervalo: uma semente imediata deixa dados
+  // disponíveis logo após o boot.
+  for (const region of env.INGEST_REGIONS) {
+    await enqueue({ name: "seed", data: { region } });
+  }
+  const stopReporter = startReporter({
+    queue,
+    metrics,
+    logger,
+    intervalMs: REPORT_INTERVAL_MS,
+  });
 
   logger.info(
-    { regions: env.INGEST_REGIONS, minTier: env.INGEST_MIN_TIER },
-    "Configuração do worker validada",
+    {
+      regions: env.INGEST_REGIONS,
+      minTier: env.INGEST_MIN_TIER,
+      concurrency: config.concurrency,
+    },
+    "Worker de ingestão iniciado",
   );
-  logger.info("Fase 0 concluída: nenhum job de ingestão configurado ainda");
+
+  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+    logger.info({ signal }, "Encerrando o worker de ingestão");
+    stopReporter();
+    try {
+      // close() espera os jobs em andamento terminarem antes de fechar as conexões.
+      await worker.close();
+      await queue.close();
+      await connection.quit();
+      await closeDb();
+    } catch (error) {
+      logger.error({ err: error }, "Falha ao encerrar o worker");
+      process.exitCode = 1;
+    }
+  };
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      void shutdown(signal);
+    });
+  }
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error: unknown) => {
   logger.fatal({ err: error }, "Falha ao iniciar o worker");
   process.exitCode = 1;
-}
+});

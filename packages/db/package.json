@@ -3,16 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Schema Drizzle e migrations do Postgres.",
+  "description": "Schema Drizzle, migrations e consultas do Postgres.",
   "exports": {
-    "./schema": "./src/schema.ts"
+    "./schema": "./src/schema.ts",
+    "./ingestion": "./src/ingestion.ts",
+    "./client": "./src/client.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^4.2.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",

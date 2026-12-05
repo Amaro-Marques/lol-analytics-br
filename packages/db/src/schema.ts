@@ -91,6 +91,11 @@ export const players = pgTable("players", {
   riotId: text("riot_id"),
   summonerLevel: integer("summoner_level"),
   lastSeenAt: timestamptz("last_seen_at"),
+  /**
+   * Menor distância, em saltos, de um jogador semente (0 = veio do LEAGUE-V4). A ingestão só
+   * expande jogadores até `INGEST_MAX_DEPTH`, o que limita o crescimento da fila.
+   */
+  discoveredDepth: integer("discovered_depth").notNull().default(0),
 });
 
 /** Rank de um jogador numa fila. Uma linha por (jogador, fila). */

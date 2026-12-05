@@ -1,0 +1,248 @@
+import type { RiotClient } from "@lol/riot/client";
+import { RiotApiError } from "@lol/riot/errors";
+import { DIVISIONS } from "@lol/riot/schemas";
+import type { RegionId } from "@lol/shared/regions";
+import { APEX_TIERS, TIERS, type Tier } from "@lol/shared/tiers";
+import {
+  type Database,
+  findExistingMatchIds,
+  getLastFetchedAt,
+  markFetched,
+  MATCH_IDS_KIND,
+  type PlayerInsert,
+  type RankInsert,
+  saveMatch,
+  upsertPlayers,
+  upsertRanks,
+} from "@lol/db/ingestion";
+import type { IngestConfig } from "../config";
+import type { IngestJob } from "./jobs";
+import { mapMatch, RANKED_SOLO_QUEUE_ID } from "./map-match";
+
+/** Só o que os handlers usam, para os testes trocarem a API por uma versão falsa. */
+export type IngestRiot = Pick<
+  RiotClient,
+  "getLeagueEntries" | "getApexLeague" | "getMatchIds" | "getMatch"
+>;
+
+export interface HandlerDeps {
+  readonly db: Database;
+  readonly riot: IngestRiot;
+  readonly enqueue: (job: IngestJob) => Promise<void>;
+  readonly config: IngestConfig;
+  /** Elo mínimo configurado em `INGEST_MIN_TIER`. */
+  readonly minTier: Tier;
+  readonly now: () => Date;
+}
+
+const SOLO_QUEUE = "RANKED_SOLO_5x5";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WRITE_CHUNK = 500;
+
+type ApexTier = (typeof APEX_TIERS)[number];
+
+function isApexTier(tier: Tier): tier is ApexTier {
+  return (APEX_TIERS as readonly Tier[]).includes(tier);
+}
+
+/** Elos a semear: do mínimo configurado até Challenger. */
+export function tiersFrom(minTier: Tier): Tier[] {
+  const start = TIERS.indexOf(minTier);
+  return TIERS.filter((_, index) => index >= start);
+}
+
+function chunk<T>(items: readonly T[], size = WRITE_CHUNK): T[][] {
+  const groups: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    groups.push(items.slice(index, index + size));
+  }
+  return groups;
+}
+
+export interface SeedResult {
+  readonly players: number;
+  readonly withoutPuuid: number;
+}
+
+/**
+ * Semeia jogadores do LEAGUE-V4 (ladder por divisão e listas apex) e enfileira a coleta de ids
+ * de cada um. Entradas sem puuid são contadas e ignoradas.
+ */
+export async function handleSeed(deps: HandlerDeps, region: RegionId): Promise<SeedResult> {
+  const now = deps.now();
+  const seeds = new Map<string, { tier: Tier; division: string | null; entry: SeedEntry }>();
+  let withoutPuuid = 0;
+
+  const collect = (entries: readonly SeedEntry[], tier: Tier, division: string | null): void => {
+    for (const entry of entries) {
+      if (entry.puuid === undefined) {
+        withoutPuuid += 1;
+        continue;
+      }
+      seeds.set(entry.puuid, { tier, division, entry });
+    }
+  };
+
+  for (const tier of tiersFrom(deps.minTier)) {
+    if (isApexTier(tier)) {
+      const list = await deps.riot.getApexLeague({
+        region,
+        queue: SOLO_QUEUE,
+        tier,
+        priority: "ingest",
+      });
+      collect(list.entries, tier, null);
+      continue;
+    }
+
+    for (const division of DIVISIONS) {
+      for (let page = 1; page <= deps.config.seedPagesPerDivision; page += 1) {
+        const entries = await deps.riot.getLeagueEntries({
+          region,
+          queue: SOLO_QUEUE,
+          tier,
+          division,
+          page,
+          priority: "ingest",
+        });
+        if (entries.length === 0) break;
+        collect(entries, tier, division);
+      }
+    }
+  }
+
+  const players: PlayerInsert[] = [];
+  const ranks: RankInsert[] = [];
+  for (const [puuid, { tier, division, entry }] of seeds) {
+    players.push({ puuid, region, discoveredDepth: 0, lastSeenAt: now });
+    ranks.push({
+      puuid,
+      region,
+      queue: SOLO_QUEUE,
+      tier,
+      division,
+      lp: entry.leaguePoints,
+      wins: entry.wins,
+      losses: entry.losses,
+    });
+  }
+
+  for (const group of chunk(players)) await upsertPlayers(deps.db, group);
+  for (const group of chunk(ranks)) await upsertRanks(deps.db, group);
+  for (const puuid of seeds.keys()) {
+    await deps.enqueue({ name: "match-ids", data: { region, puuid, depth: 0 } });
+  }
+
+  return { players: seeds.size, withoutPuuid };
+}
+
+interface SeedEntry {
+  readonly puuid?: string | undefined;
+  readonly leaguePoints: number;
+  readonly wins: number;
+  readonly losses: number;
+}
+
+export type MatchIdsResult =
+  | { readonly status: "fresh" }
+  | { readonly status: "too-deep" }
+  | { readonly status: "queued"; readonly found: number; readonly queued: number };
+
+/**
+ * Busca os ids recentes de um jogador (ranqueada solo/duo, dentro da janela) e enfileira as
+ * partidas que ainda não estão gravadas. Não repete a busca antes de `refreshAfterMs`.
+ */
+export async function handleMatchIds(
+  deps: HandlerDeps,
+  input: { region: RegionId; puuid: string; depth: number },
+): Promise<MatchIdsResult> {
+  if (input.depth > deps.config.maxDepth) return { status: "too-deep" };
+
+  const now = deps.now();
+  const last = await getLastFetchedAt(deps.db, input.region, MATCH_IDS_KIND, input.puuid);
+  if (last !== null && now.getTime() - last.getTime() < deps.config.refreshAfterMs) {
+    return { status: "fresh" };
+  }
+
+  const ids = await deps.riot.getMatchIds({
+    region: input.region,
+    puuid: input.puuid,
+    queue: RANKED_SOLO_QUEUE_ID,
+    type: "ranked",
+    count: deps.config.matchesPerPlayer,
+    startTime: Math.floor((now.getTime() - deps.config.matchWindowDays * DAY_MS) / 1000),
+    priority: "ingest",
+  });
+  await markFetched(deps.db, input.region, MATCH_IDS_KIND, input.puuid, now);
+
+  const existing = await findExistingMatchIds(deps.db, ids);
+  const missing = ids.filter((matchId) => !existing.has(matchId));
+  for (const matchId of missing) {
+    await deps.enqueue({
+      name: "match",
+      data: { region: input.region, matchId, depth: input.depth },
+    });
+  }
+  return { status: "queued", found: ids.length, queued: missing.length };
+}
+
+export type MatchResult =
+  | { readonly status: "exists" }
+  | { readonly status: "not-found" }
+  | { readonly status: "skipped"; readonly reason: string }
+  | {
+      readonly status: "saved";
+      readonly participants: number;
+      readonly expanded: boolean;
+    };
+
+/**
+ * Busca o detalhe de uma partida e a grava com os participantes. Os participantes passam a
+ * profundidade do jogador de origem + 1, e são expandidos se ela não passar de `maxDepth`.
+ */
+export async function handleMatch(
+  deps: HandlerDeps,
+  input: { region: RegionId; matchId: string; depth: number },
+): Promise<MatchResult> {
+  const existing = await findExistingMatchIds(deps.db, [input.matchId]);
+  if (existing.has(input.matchId)) return { status: "exists" };
+
+  let dto;
+  try {
+    dto = await deps.riot.getMatch({
+      region: input.region,
+      matchId: input.matchId,
+      priority: "ingest",
+    });
+  } catch (error) {
+    if (error instanceof RiotApiError && error.status === 404) return { status: "not-found" };
+    throw error;
+  }
+
+  const mapped = mapMatch(dto, input.region);
+  if (!mapped.ok) return { status: "skipped", reason: mapped.reason };
+
+  const inserted = await saveMatch(deps.db, mapped.value.match, mapped.value.participants);
+  if (!inserted) return { status: "exists" };
+
+  const now = deps.now();
+  const childDepth = input.depth + 1;
+  const players: PlayerInsert[] = mapped.value.puuids.map((puuid) => ({
+    puuid,
+    region: input.region,
+    discoveredDepth: childDepth,
+    lastSeenAt: now,
+  }));
+  for (const group of chunk(players)) await upsertPlayers(deps.db, group);
+
+  const expanded = childDepth <= deps.config.maxDepth;
+  if (expanded) {
+    for (const puuid of mapped.value.puuids) {
+      await deps.enqueue({
+        name: "match-ids",
+        data: { region: input.region, puuid, depth: childDepth },
+      });
+    }
+  }
+  return { status: "saved", participants: mapped.value.puuids.length, expanded };
+}
