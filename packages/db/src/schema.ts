@@ -139,3 +139,40 @@ export const ingestionState = pgTable(
     uniqueIndex("ingestion_state_region_kind_scope_uidx").on(table.region, table.kind, table.scope),
   ],
 );
+
+/**
+ * Estatística de um campeão numa posição, por patch e região (ranqueada solo/duo). Recalculada
+ * inteira para cada (região, patch) pela agregação, então reexecutar não duplica linhas.
+ */
+export const championRoleStats = pgTable(
+  "champion_role_stats",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    region: text("region").notNull(),
+    patch: text("patch").notNull(),
+    /** TOP, JUNGLE, MIDDLE, BOTTOM ou UTILITY. Partidas sem posição ficam de fora. */
+    role: text("role").notNull(),
+    championId: integer("champion_id").notNull(),
+    games: integer("games").notNull(),
+    wins: integer("wins").notNull(),
+    /** Vitórias / jogos, entre 0 e 1. */
+    winRate: numeric("win_rate", { precision: 5, scale: 4 }).notNull(),
+    /** Fração dos jogos da posição, no patch e na região, em que o campeão foi escolhido. */
+    pickRate: numeric("pick_rate", { precision: 5, scale: 4 }).notNull(),
+    /**
+     * Limite inferior de Wilson (95%). Nulo abaixo do mínimo de amostra: nesse caso a taxa bruta
+     * não serve para ordenar, e o site não deve usá-la.
+     */
+    wilsonLower: numeric("wilson_lower", { precision: 5, scale: 4 }),
+    computedAt: timestamptz("computed_at").notNull().defaultNow(),
+  },
+  (table) => [
+    // Também atende a leitura por (região, patch, posição), sem índice extra.
+    uniqueIndex("champion_role_stats_key_uidx").on(
+      table.region,
+      table.patch,
+      table.role,
+      table.championId,
+    ),
+  ],
+);
