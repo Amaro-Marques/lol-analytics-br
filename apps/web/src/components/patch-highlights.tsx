@@ -3,6 +3,7 @@ import Link from "next/link";
 import { loadChampionIndex } from "@/lib/ddragon";
 import { latestPatch, statsForPatch } from "@/lib/meta";
 import { groupByRole, ROLE_LABELS, tierRows } from "@/lib/meta-view";
+import { championHref } from "@/lib/meta-routes";
 import { RateBar, RoleIcon, TierBadge } from "./meta-ui";
 import { focusRing, panelClass, sectionTitleClass } from "./ui";
 
@@ -52,7 +53,7 @@ export async function PatchHighlights() {
           return (
             <li key={pick.role}>
               <Link
-                href={`/meta/${pick.championId}?posicao=${pick.role.toLowerCase()}`}
+                href={championHref(pick.championId, info, pick.role)}
                 className={`${panelClass} group relative isolate flex h-full flex-col gap-3 overflow-hidden p-4 hover:border-gold/50 ${focusRing}`}
               >
                 {info ? (

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { type BuildHref, ChampionBuilds } from "@/components/champion-build";
 import { RateBar, RoleTabs, TierBadge } from "@/components/meta-ui";
 import { linkClass, mainBaseClass, panelClass, sectionTitleClass } from "@/components/ui";
@@ -16,15 +16,22 @@ import {
 } from "@/lib/ddragon";
 import { buildsForChampion, latestPatch, statsForPatch } from "@/lib/meta";
 import {
+  championHref,
+  laneSlug,
+  resolveChampion,
+  roleFromLane,
+  tierListHref,
+} from "@/lib/meta-routes";
+import {
   championBuildsFrom,
   championSkillsFrom,
+  type BuildSort,
   DEFAULT_BUILD_SORT,
   formatPercent,
   parseBuildSort,
   ROLE_LABELS,
   ROLE_ORDER,
   selectedBuild,
-  selectedRole,
   tierRows,
   visibleBuilds,
 } from "@/lib/meta-view";
@@ -33,77 +40,104 @@ import {
 export const dynamic = "force-dynamic";
 
 interface ChampionPageProps {
-  readonly params: Promise<{ readonly championId: string }>;
+  /** `champion` é o nome ("nami") ou o id da Riot; `lane`, a rota opcional ("sup"). */
+  readonly params: Promise<{ readonly champion: string; readonly lane?: readonly string[] }>;
   readonly searchParams: Promise<{
+    /** Forma antiga da rota (?posicao=utility): redirecionada para /meta/{campeão}/{rota}. */
     posicao?: string | string[];
     build?: string | string[];
     ordem?: string | string[];
   }>;
 }
 
-/** Aceita só inteiros positivos com até seis dígitos; qualquer outra coisa vira 404. */
-function parseChampionId(raw: string): number | null {
-  return /^\d{1,6}$/.test(raw) ? Number(raw) : null;
+function single(value: string | string[] | undefined): string | undefined {
+  return typeof value === "string" ? value : undefined;
 }
 
 export async function generateMetadata({ params }: ChampionPageProps): Promise<Metadata> {
-  const { championId: raw } = await params;
-  const championId = parseChampionId(raw);
+  const { champion: param, lane } = await params;
   const patch = await latestPatch();
-  const info =
-    championId !== null && patch !== null
-      ? (await loadChampionIndex(patch)).get(championId)
-      : undefined;
-  const name = info?.name ?? `Campeão ${raw}`;
+  const champions =
+    patch === null ? new Map<number, ChampionInfo>() : await loadChampionIndex(patch);
+  const resolved = resolveChampion(param, champions);
+  const name =
+    (resolved === null ? undefined : champions.get(resolved.id)?.name) ?? `Campeão ${param}`;
+  const role = roleFromLane(lane?.[0]);
+  const where = role === undefined ? "" : ` no ${ROLE_LABELS[role] ?? role}`;
 
   return {
-    title: `${name}: build, runas e tier | LoL Analytics BR`,
-    description: `Runas, itens, feitiços, taxa de vitória e tier de ${name} por posição no Brasil.`,
+    title: `${name}${where}: build, runas e tier | LoL Analytics BR`,
+    description: `Runas, itens, feitiços, ordem de habilidades e tier de ${name}${where} no Brasil.`,
   };
 }
 
 export default async function ChampionPage({ params, searchParams }: ChampionPageProps) {
-  const [{ championId: raw }, { posicao, build: buildParam, ordem }] = await Promise.all([
+  const [{ champion: param, lane }, { posicao, build: buildParam, ordem }] = await Promise.all([
     params,
     searchParams,
   ]);
-  const championId = parseChampionId(raw);
-  if (championId === null) notFound();
+  // Só uma rota depois do campeão; uma rota desconhecida também é 404.
+  if (lane !== undefined && lane.length > 1) notFound();
+  const laneParam = lane?.[0];
+  const legacyLane = single(posicao);
+  const requestedRole = roleFromLane(laneParam ?? legacyLane);
+  if (laneParam !== undefined && requestedRole === undefined) notFound();
 
   const patch = await latestPatch();
   if (patch === null) notFound();
 
-  // As habilidades dependem do id textual do campeão: encadeadas no índice, sem esperar o resto.
-  const championsPromise = loadChampionIndex(patch);
-  const abilitiesPromise = championsPromise.then((index) => {
-    const champion = index.get(championId);
-    return champion === undefined ? [] : loadChampionAbilities(patch, champion.ddragonId);
-  });
-  const [allRows, buildRows, champions, abilities, items, trees, spells] = await Promise.all([
-    statsForPatch(patch),
+  // O índice de campeões traduz o nome da URL no id; o resto só começa depois dele, mas as
+  // consultas que não dependem do campeão já saem agora.
+  const statsPromise = statsForPatch(patch);
+  const itemsPromise = loadItemIndex(patch);
+  const treesPromise = loadRuneTrees(patch);
+  const spellsPromise = loadSpellIndex(patch);
+  const champions = await loadChampionIndex(patch);
+  const resolved = resolveChampion(param, champions);
+  if (resolved === null) notFound();
+  const championId = resolved.id;
+  const info: ChampionInfo | undefined = champions.get(championId);
+
+  const [allRows, buildRows, abilities, items, trees, spells] = await Promise.all([
+    statsPromise,
     buildsForChampion(championId, patch),
-    championsPromise,
-    abilitiesPromise,
-    loadItemIndex(patch),
-    loadRuneTrees(patch),
-    loadSpellIndex(patch),
+    info === undefined ? [] : loadChampionAbilities(patch, info.ddragonId),
+    itemsPromise,
+    treesPromise,
+    spellsPromise,
   ]);
   const runes = runeIndexFrom(trees);
 
-  // Posições do campeão, na ordem do jogo. A aba aberta é a pedida na URL ou a mais jogada.
+  // Posições do campeão, na ordem do jogo. A aba aberta é a da URL ou a mais jogada.
   const roleOrder: readonly string[] = ROLE_ORDER;
   const ownRows = allRows
     .filter((row) => row.championId === championId)
     .toSorted((a, b) => roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role));
   if (ownRows.length === 0) notFound();
-  const mostPlayed = ownRows.toSorted((a, b) => b.games - a.games)[0]?.role;
-  const role =
-    selectedRole(
-      typeof posicao === "string" ? posicao : mostPlayed,
-      ownRows.map((row) => row.role),
-    ) ??
-    ownRows[0]?.role ??
-    "";
+  const mostPlayed = ownRows.toSorted((a, b) => b.games - a.games)[0]?.role ?? "";
+  const roleAvailable =
+    requestedRole !== undefined && ownRows.some((row) => row.role === requestedRole);
+  const role = roleAvailable ? requestedRole : mostPlayed;
+
+  const sort = parseBuildSort(single(ordem));
+  const linkQuery = (nextSort: BuildSort, build: string | undefined) => {
+    const query = new URLSearchParams();
+    if (nextSort !== DEFAULT_BUILD_SORT) query.set("ordem", nextSort);
+    if (build !== undefined) query.set("build", build);
+    return query;
+  };
+
+  // Endereço canônico: nome do campeão e rota curta. Apelidos, ids e ?posicao= são redirecionados
+  // de vez; uma rota sem dados do campeão volta para a mais jogada, sem redirecionamento fixo.
+  if (requestedRole !== undefined && !roleAvailable) {
+    redirect(championHref(championId, info, undefined, linkQuery(sort, undefined)));
+  }
+  const canonicalLane = requestedRole === undefined ? undefined : laneSlug(requestedRole);
+  if (param !== resolved.slug || legacyLane !== undefined || laneParam !== canonicalLane) {
+    permanentRedirect(
+      championHref(championId, info, requestedRole, linkQuery(sort, single(buildParam))),
+    );
+  }
 
   const roleRows = tierRows(allRows.filter((row) => row.role === role));
   const current = roleRows.find((row) => row.championId === championId);
@@ -111,23 +145,18 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
   const rankedCount = roleRows.filter((row) => row.rank !== null).length;
   const totalGames = ownRows.reduce((sum, row) => sum + row.games, 0);
 
-  const info: ChampionInfo | undefined = champions.get(championId);
   const name = info?.name ?? `Campeão ${championId}`;
   const roleLabel = ROLE_LABELS[role] ?? role;
-  const sort = parseBuildSort(typeof ordem === "string" ? ordem : undefined);
   const roleOptions = buildRows.filter((option) => option.role === role);
   const { builds, smallSample } = visibleBuilds(
     championBuildsFrom(roleOptions, current.games),
     sort,
   );
   const skills = championSkillsFrom(roleOptions);
-  const selected = selectedBuild(builds, typeof buildParam === "string" ? buildParam : undefined);
-  const hrefFor: BuildHref = ({ sort: nextSort, build }) => {
-    const query = new URLSearchParams({ posicao: role.toLowerCase() });
-    if (nextSort !== DEFAULT_BUILD_SORT) query.set("ordem", nextSort);
-    if (build !== undefined) query.set("build", build);
-    return `/meta/${championId}?${query.toString()}`;
-  };
+  const selected = selectedBuild(builds, single(buildParam));
+  // Os links da página levam sempre a rota, para a escolha de build não perder a posição.
+  const hrefFor: BuildHref = ({ sort: nextSort, build }) =>
+    championHref(championId, info, role, linkQuery(nextSort, build));
 
   return (
     <main id="conteudo" className={`${mainBaseClass} gap-6`}>
@@ -160,7 +189,7 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
           ) : null}
           <div className="min-w-0">
             <nav aria-label="Caminho" className="text-sm text-mist">
-              <Link href={`/meta?posicao=${role.toLowerCase()}`} className={linkClass}>
+              <Link href={tierListHref(role)} className={linkClass}>
                 Tier list de {roleLabel}
               </Link>
             </nav>
@@ -201,7 +230,7 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
           tabs={ownRows.map((row) => ({
             role: row.role,
             label: ROLE_LABELS[row.role] ?? row.role,
-            href: `/meta/${championId}?posicao=${row.role.toLowerCase()}`,
+            href: championHref(championId, info, row.role),
             detail: formatPercent(row.games / totalGames),
           }))}
         />

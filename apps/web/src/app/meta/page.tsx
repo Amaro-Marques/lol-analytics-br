@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { permanentRedirect } from "next/navigation";
 import { MIN_SAMPLE_GAMES } from "@lol/shared/stats";
 import { RoleTabs, TIER_STYLE } from "@/components/meta-ui";
 import { TierTable } from "@/components/tier-table";
 import { mainClass, pageTitleClass } from "@/components/ui";
 import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
 import { latestPatch, statsForPatch } from "@/lib/meta";
+import { roleFromLane, tierListHref } from "@/lib/meta-routes";
 import { groupByRole, ROLE_LABELS, selectedRole, TIER_BANDS, tierRows } from "@/lib/meta-view";
 
 /** Renderiza por requisição; as consultas ao banco têm cache de uma hora em lib/meta.ts. */
@@ -17,21 +19,28 @@ export const metadata: Metadata = {
 };
 
 interface MetaPageProps {
-  readonly searchParams: Promise<{ posicao?: string | string[] }>;
+  readonly searchParams: Promise<{
+    /** Rota curta: top, jg, mid, bot ou sup. */
+    lane?: string | string[];
+    /** Forma antiga (?posicao=utility), redirecionada para ?lane=. */
+    posicao?: string | string[];
+  }>;
 }
 
 /** Texto de cada faixa da legenda, na ordem de TIER_BANDS. */
 const BAND_LABELS = ["10% melhores", "próximos 20%", "próximos 30%", "próximos 25%", "últimos 15%"];
 
 export default async function MetaPage({ searchParams }: MetaPageProps) {
-  const [{ posicao }, patch] = await Promise.all([searchParams, latestPatch()]);
+  const [{ lane, posicao }, patch] = await Promise.all([searchParams, latestPatch()]);
+  const legacyRole = roleFromLane(typeof posicao === "string" ? posicao : undefined);
+  if (legacyRole !== undefined) permanentRedirect(tierListHref(legacyRole));
   const [rows, champions] = await Promise.all([
     patch === null ? [] : statsForPatch(patch),
     patch === null ? Promise.resolve(new Map<number, ChampionInfo>()) : loadChampionIndex(patch),
   ]);
   const groups = groupByRole(rows);
   const role = selectedRole(
-    typeof posicao === "string" ? posicao : undefined,
+    roleFromLane(typeof lane === "string" ? lane : undefined),
     groups.map((group) => group.role),
   );
   const group = groups.find((item) => item.role === role);
@@ -79,7 +88,7 @@ export default async function MetaPage({ searchParams }: MetaPageProps) {
             tabs={groups.map((item) => ({
               role: item.role,
               label: ROLE_LABELS[item.role] ?? item.role,
-              href: `/meta?posicao=${item.role.toLowerCase()}`,
+              href: tierListHref(item.role),
             }))}
           />
           <TierTable

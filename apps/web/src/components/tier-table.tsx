@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ChampionInfo } from "@/lib/ddragon";
 import { formatPercent, formatWilson, type TieredRow } from "@/lib/meta-view";
+import { championHref } from "@/lib/meta-routes";
 import { RateBar, TierBadge } from "./meta-ui";
 import { focusRing, panelClass } from "./ui";
 
@@ -103,7 +104,7 @@ function TierRow({
       <td className={`${cell} text-left text-mist`}>{row.rank ?? "—"}</td>
       <td className="px-3 py-2">
         <Link
-          href={`/meta/${row.championId}?posicao=${role.toLowerCase()}`}
+          href={championHref(row.championId, info, role)}
           className={`group flex w-fit items-center gap-3 rounded-sm ${focusRing}`}
         >
           {info ? (
