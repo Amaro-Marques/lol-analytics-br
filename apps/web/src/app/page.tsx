@@ -1,91 +1,72 @@
 import Link from "next/link";
-import { ENABLED_REGION_IDS, REGIONS } from "@lol/shared/regions";
+import { RiotIdSearch } from "@/components/riot-id-search";
+import { focusRing, mainBaseClass, panelClass } from "@/components/ui";
+import { isLiveGameEnabled } from "@/lib/live-game";
 
-const fieldClass =
-  "h-11 rounded-sm border border-line bg-panel px-3 text-parchment placeholder:text-mist " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold " +
-  "disabled:cursor-not-allowed disabled:opacity-60";
+interface Destination {
+  readonly href: string;
+  readonly title: string;
+  readonly description: string;
+}
 
 export default function HomePage() {
+  const live = isLiveGameEnabled();
+  const destinations: Destination[] = [
+    {
+      href: "/meta",
+      title: "Tier list",
+      description:
+        "Taxa de vitória, taxa de escolha e limite de Wilson por campeão e posição, no patch atual.",
+    },
+  ];
+  if (live) {
+    destinations.push({
+      href: "/ao-vivo",
+      title: "Partida ao vivo",
+      description: "Os dois times de uma partida em andamento, com elo, feitiços e runas.",
+    });
+  }
+
   return (
-    <>
-      <header className="mx-auto w-full max-w-5xl px-6 pt-10 pb-8">
-        <p className="font-display text-3xl text-gold" translate="no">
-          LoL Analytics BR
+    <main id="conteudo" className={`${mainBaseClass} gap-12`}>
+      <section aria-labelledby="busca" className="pt-4 sm:pt-12">
+        <h1
+          id="busca"
+          className="max-w-3xl font-display text-4xl leading-[1.05] font-bold text-balance text-parchment sm:text-6xl"
+        >
+          {live
+            ? "Elo, campeões e partida ao vivo de qualquer invocador do Brasil"
+            : "Elo e campeões de qualquer invocador do Brasil"}
+        </h1>
+        <p className="mt-4 max-w-xl text-lg text-mist">
+          Busque pelo Riot ID para ver o elo nas filas ranqueadas, os campeões mais jogados e as
+          últimas partidas.
         </p>
-        <p className="mt-2 max-w-xl text-mist">
-          Builds meta, tier list e partidas ao vivo para o elo Diamond+ no Brasil.
-        </p>
-      </header>
+        <div className="mt-8 max-w-3xl">
+          <RiotIdSearch variant="hero" id="busca-home" />
+        </div>
+      </section>
 
-      <main
-        id="conteudo"
-        className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-12 px-6 pb-16"
-      >
-        <section aria-labelledby="busca" className="border-t border-line pt-8">
-          <h1 id="busca" className="font-display text-2xl text-balance text-parchment">
-            Buscar invocador
-          </h1>
-
-          <form
-            className="mt-5 grid gap-4 sm:grid-cols-[1fr_12rem_auto] sm:items-end"
-            aria-describedby="busca-status"
-            action="/busca"
-            method="get"
-          >
-            <label className="flex flex-col gap-2 text-sm text-mist">
-              Riot ID
-              <input
-                name="riotId"
-                placeholder="Ex.: Nome#BR1…"
-                autoComplete="off"
-                required
-                className={fieldClass}
-              />
-            </label>
-
-            <label className="flex flex-col gap-2 text-sm text-mist">
-              Região
-              <select name="region" defaultValue="br1" className={fieldClass}>
-                {ENABLED_REGION_IDS.map((id) => (
-                  <option key={id} value={id}>
-                    {REGIONS[id].label} ({id})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <button
-              type="submit"
-              className="h-11 rounded-sm bg-gold px-5 font-semibold text-ink enabled:hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Buscar
-            </button>
-          </form>
-
-          <p id="busca-status" className="mt-3 text-sm text-mist">
-            Use o Riot ID completo, com a tag: Nome#BR1.
-          </p>
-        </section>
-
-        <section aria-labelledby="meta" className="border-t border-line pt-8">
-          <h2 id="meta" className="font-display text-2xl text-balance text-parchment">
-            Meta atual
-          </h2>
-
-          <div className="mt-5 border border-line p-6">
-            <Link
-              href="/meta"
-              className="font-display text-xl text-parchment hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-            >
-              Tier list por posição
-            </Link>
-            <p className="mt-1 text-sm text-mist">
-              Taxa de vitória, taxa de escolha e limite de Wilson por campeão no Brasil.
-            </p>
-          </div>
-        </section>
-      </main>
-    </>
+      <section aria-labelledby="explorar">
+        <h2 id="explorar" className="sr-only">
+          Explorar
+        </h2>
+        <ul className="grid gap-4 sm:grid-cols-2">
+          {destinations.map((destination) => (
+            <li key={destination.href}>
+              <Link
+                href={destination.href}
+                className={`${panelClass} group block h-full p-5 transition-colors hover:border-gold/50 hover:bg-raised ${focusRing}`}
+              >
+                <span className="font-display text-2xl font-semibold text-parchment group-hover:text-gold-soft">
+                  {destination.title}
+                </span>
+                <span className="mt-1 block text-mist">{destination.description}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </main>
   );
 }

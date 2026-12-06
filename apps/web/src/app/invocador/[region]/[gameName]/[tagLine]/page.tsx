@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { RiotApiError } from "@lol/riot/errors";
 import { isRegionId, REGIONS } from "@lol/shared/regions";
 import { ProfileView } from "@/components/profile-view";
-import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
+import { linkClass, mainClass, pageTitleClass, panelClass } from "@/components/ui";
+import { loadChampionIndex, profileIconUrl, type ChampionInfo } from "@/lib/ddragon";
 import { isLiveGameEnabled } from "@/lib/live-game";
 import { decodeRiotIdSegment, loadProfile, parseRiotId, type Profile } from "@/lib/profile";
 
@@ -46,14 +47,25 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
 
   // Os nomes dos campeões vêm do Data Dragon da versão mais recente das partidas listadas.
   const patch = profile.recent[0]?.patch;
-  const champions: ReadonlyMap<number, ChampionInfo> =
-    patch === undefined ? new Map() : await loadChampionIndex(patch);
+  const [champions, iconUrl] = await Promise.all([
+    patch === undefined
+      ? Promise.resolve<ReadonlyMap<number, ChampionInfo>>(new Map())
+      : loadChampionIndex(patch),
+    profileIconUrl(profile.profileIconId),
+  ]);
 
   const liveGameHref = isLiveGameEnabled()
     ? `/invocador/${region}/${encodeURIComponent(riotId.gameName)}/${encodeURIComponent(riotId.tagLine)}/ao-vivo`
     : undefined;
 
-  return <ProfileView profile={profile} champions={champions} liveGameHref={liveGameHref} />;
+  return (
+    <ProfileView
+      profile={profile}
+      champions={champions}
+      iconUrl={iconUrl}
+      liveGameHref={liveGameHref}
+    />
+  );
 }
 
 function errorStatus(error: unknown): number | null {
@@ -62,32 +74,16 @@ function errorStatus(error: unknown): number | null {
 
 function ProfileUnavailable() {
   return (
-    <>
-      <header className="mx-auto w-full max-w-5xl px-6 pt-10 pb-8">
-        <Link
-          href="/"
-          className="font-display text-3xl text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-          translate="no"
-        >
-          LoL Analytics BR
-        </Link>
-      </header>
-
-      <main
-        id="conteudo"
-        className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 pb-16"
-      >
-        <h1 className="font-display text-2xl text-balance text-parchment">Busca indisponível</h1>
-        <p className="max-w-xl text-mist">
+    <main id="conteudo" className={mainClass}>
+      <section className={`${panelClass} max-w-2xl p-6`}>
+        <h1 className={pageTitleClass}>Busca indisponível</h1>
+        <p className="mt-3 text-mist">
           A Riot não respondeu agora. Tente de novo em alguns minutos.
         </p>
-        <Link
-          href="/"
-          className="w-fit text-parchment underline underline-offset-4 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-        >
-          Voltar à busca
+        <Link href="/" className={`mt-5 inline-block ${linkClass}`}>
+          Voltar ao início
         </Link>
-      </main>
-    </>
+      </section>
+    </main>
   );
 }

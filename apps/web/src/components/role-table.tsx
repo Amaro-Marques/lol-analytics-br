@@ -8,6 +8,7 @@ import {
   sampleLabel,
   type StatRow,
 } from "@/lib/meta-view";
+import { focusRing, panelClass, sectionTitleClass } from "./ui";
 
 interface RoleTableProps {
   readonly role: string;
@@ -19,15 +20,22 @@ interface RoleTableProps {
 }
 
 const headerClass = "py-2 pr-4 text-right font-normal first:text-left";
-const cellClass = "py-3 pr-4 text-right tabular-nums text-parchment first:text-left";
+const cellClass = "py-2.5 pr-4 text-right tabular-nums text-parchment first:text-left";
+
+/** Verde acima de 52%, vermelho abaixo de 48%: a faixa do meio é empate técnico. */
+function winRateClass(winRate: number): string {
+  if (winRate >= 0.52) return "text-good";
+  if (winRate < 0.48) return "text-bad";
+  return "text-parchment";
+}
 
 export function RoleTable({ role, rows, champions, linkChampions }: RoleTableProps) {
   const label = ROLE_LABELS[role] ?? role;
   const headingId = `posicao-${role.toLowerCase()}`;
 
   return (
-    <section aria-labelledby={headingId} className="border-t border-line pt-6">
-      <h2 id={headingId} className="font-display text-xl text-parchment">
+    <section aria-labelledby={headingId} className={`${panelClass} p-4 sm:p-5`}>
+      <h2 id={headingId} className={sectionTitleClass}>
         {label}
       </h2>
 
@@ -70,22 +78,22 @@ export function RoleTable({ role, rows, champions, linkChampions }: RoleTablePro
               const identity = (
                 <span className="flex items-center gap-3">
                   {info ? (
-                    <Image src={info.icon} alt="" width={32} height={32} className="rounded-sm" />
+                    <Image src={info.icon} alt="" width={32} height={32} className="rounded-md" />
                   ) : (
-                    <span aria-hidden="true" className="size-8 rounded-sm bg-line" />
+                    <span aria-hidden="true" className="size-8 rounded-md bg-line" />
                   )}
                   <span className="text-parchment">{name}</span>
                 </span>
               );
 
               return (
-                <tr key={row.championId} className="border-b border-line/60">
+                <tr key={row.championId} className="border-b border-line/60 last:border-b-0">
                   <td className={`${cellClass} text-mist`}>{sufficient ? index + 1 : "—"}</td>
-                  <td className="py-3 pr-4">
+                  <td className="py-2.5 pr-4">
                     {linkChampions ? (
                       <Link
                         href={`/meta/${row.championId}`}
-                        className="rounded-sm hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+                        className={`rounded-sm hover:text-gold-soft ${focusRing}`}
                       >
                         {identity}
                       </Link>
@@ -94,7 +102,9 @@ export function RoleTable({ role, rows, champions, linkChampions }: RoleTablePro
                     )}
                   </td>
                   <td className={cellClass}>{row.games}</td>
-                  <td className={cellClass}>{formatPercent(row.winRate)}</td>
+                  <td className={`${cellClass} ${winRateClass(row.winRate)}`}>
+                    {formatPercent(row.winRate)}
+                  </td>
                   <td className={cellClass}>{formatPercent(row.pickRate)}</td>
                   <td className={cellClass}>{formatWilson(row.wilsonLower)}</td>
                   <td className="py-3 pr-4 text-right text-mist first:text-left">

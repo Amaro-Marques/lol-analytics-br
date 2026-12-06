@@ -2,37 +2,22 @@ import Image from "next/image";
 import Link from "next/link";
 import { REGIONS } from "@lol/shared/regions";
 import type { ChampionInfo } from "@/lib/ddragon";
+import { POSITION_LABELS, TIER_LABELS, eloLabel, formatDecimal } from "@/lib/labels";
+import type { Tone } from "@/lib/live-insights";
 import { formatPercent } from "@/lib/meta-view";
 import {
-  kdaLabel,
   RECENT_MATCH_COUNT,
+  isRemake,
+  kdaLabel,
   winRate,
   type ChampionUsage,
   type Profile,
   type RankedSummary,
   type RecentMatch,
 } from "@/lib/profile";
-
-const TIER_LABELS: Record<string, string> = {
-  IRON: "Ferro",
-  BRONZE: "Bronze",
-  SILVER: "Prata",
-  GOLD: "Ouro",
-  PLATINUM: "Platina",
-  EMERALD: "Esmeralda",
-  DIAMOND: "Diamante",
-  MASTER: "Mestre",
-  GRANDMASTER: "Grão-Mestre",
-  CHALLENGER: "Desafiante",
-};
-
-export const POSITION_LABELS: Record<string, string> = {
-  TOP: "Topo",
-  JUNGLE: "Selva",
-  MIDDLE: "Meio",
-  BOTTOM: "Atirador",
-  UTILITY: "Suporte",
-};
+import { TIER_BADGE, TIER_TEXT, TONE_CHIP, TONE_TEXT } from "./status-style";
+import { mainBaseClass, panelClass, primaryButtonClass, sectionTitleClass } from "./ui";
+import { WinRateBar } from "./win-rate-bar";
 
 const dateFormat = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -42,257 +27,332 @@ const dateFormat = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
 });
 
-const sectionClass = "border-t border-line pt-6";
-const headingClass = "font-display text-xl text-parchment";
-const headerClass = "py-2 pr-4 text-right font-normal first:text-left";
-const cellClass = "py-3 pr-4 text-right tabular-nums text-parchment first:text-left";
-const muteClass = "py-3 pr-4 text-right tabular-nums text-mist first:text-left";
+type Champions = ReadonlyMap<number, ChampionInfo>;
 
 interface ProfileViewProps {
   readonly profile: Profile;
-  readonly champions: ReadonlyMap<number, ChampionInfo>;
+  readonly champions: Champions;
+  /** Ícone de perfil do Data Dragon. Null quando o Data Dragon não respondeu. */
+  readonly iconUrl: string | null;
   /** Link para a partida ao vivo. Ausente quando a página está desligada. */
   readonly liveGameHref?: string;
 }
 
-export function ProfileView({ profile, champions, liveGameHref }: ProfileViewProps) {
-  const name = `${profile.riotId.gameName}#${profile.riotId.tagLine}`;
-
+export function ProfileView({ profile, champions, iconUrl, liveGameHref }: ProfileViewProps) {
   return (
-    <>
-      <header className="mx-auto w-full max-w-5xl px-6 pt-10 pb-8">
-        <Link
-          href="/"
-          className="font-display text-3xl text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-          translate="no"
-        >
-          LoL Analytics BR
-        </Link>
-        <h1 className="mt-8 font-display text-3xl text-balance text-parchment">{name}</h1>
-        <p className="mt-2 text-mist">
-          {REGIONS[profile.region].label} · Nível {profile.level}
-        </p>
+    <main id="conteudo" className={`${mainBaseClass} gap-6`}>
+      <header className={`${panelClass} flex flex-wrap items-center gap-5 p-5`}>
+        <div className="relative shrink-0">
+          {iconUrl ? (
+            <Image
+              src={iconUrl}
+              alt=""
+              width={80}
+              height={80}
+              className="size-20 rounded-2xl border border-line"
+              priority
+            />
+          ) : (
+            <span aria-hidden="true" className="block size-20 rounded-2xl bg-raised" />
+          )}
+          <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-md border border-line bg-ink px-2 py-px text-xs font-semibold text-parchment tabular-nums">
+            {profile.level}
+          </span>
+        </div>
+
+        <div className="min-w-0">
+          <p className="text-sm text-mist">
+            {REGIONS[profile.region].label}, nível {profile.level}
+          </p>
+          <h1
+            className="mt-0.5 font-display text-3xl font-semibold break-words text-parchment sm:text-4xl"
+            translate="no"
+          >
+            {profile.riotId.gameName}
+            <span className="text-mist">#{profile.riotId.tagLine}</span>
+          </h1>
+        </div>
+
         {liveGameHref ? (
           <Link
             href={liveGameHref}
-            className="mt-4 inline-block w-fit text-parchment underline underline-offset-4 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+            className={`${primaryButtonClass} flex h-10 items-center gap-2 px-4 text-sm sm:ml-auto`}
           >
-            Partida ao vivo
+            <span aria-hidden="true" className="size-2 rounded-full bg-ink" />
+            Ver partida ao vivo
           </Link>
         ) : null}
       </header>
 
-      <main
-        id="conteudo"
-        className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-12 px-6 pb-16"
-      >
-        <RankedSection ranked={profile.ranked} />
-        <ChampionsSection champions={profile.topChampions} names={champions} />
-        <MatchesSection matches={profile.recent} names={champions} />
+      <div className="grid items-start gap-6 lg:grid-cols-[21rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-6">
+          <RankCard title="Ranqueada solo/duo" id="solo" ranked={profile.ranked} />
+          <RankCard title="Ranqueada flex" id="flex" ranked={profile.flex} />
+          <ChampionsCard champions={profile.topChampions} names={champions} />
+        </div>
 
-        {profile.unavailableMatches > 0 ? (
-          <p className="text-sm text-mist">
-            {profile.unavailableMatches} partida(s) não puderam ser carregadas.
-          </p>
-        ) : null}
-      </main>
-    </>
+        <MatchesCard
+          matches={profile.recent}
+          names={champions}
+          unavailable={profile.unavailableMatches}
+        />
+      </div>
+    </main>
   );
 }
 
-function RankedSection({ ranked }: { readonly ranked: RankedSummary | null }) {
+/** Iniciais do elo no selo: "GM" para Grão-Mestre, a primeira letra nos outros. */
+function tierInitials(tier: string): string {
+  if (tier === "GRANDMASTER") return "GM";
+  return (TIER_LABELS[tier] ?? tier).charAt(0);
+}
+
+function RankCard({
+  title,
+  id,
+  ranked,
+}: {
+  readonly title: string;
+  readonly id: string;
+  readonly ranked: RankedSummary | null;
+}) {
+  const headingId = `elo-${id}`;
   return (
-    <section aria-labelledby="ranqueada" className={sectionClass}>
-      <h2 id="ranqueada" className={headingClass}>
-        Ranqueada solo/duo
+    <section aria-labelledby={headingId} className={`${panelClass} p-4`}>
+      <h2 id={headingId} className="text-sm font-medium text-mist">
+        {title}
       </h2>
 
       {ranked === null ? (
-        <p className="mt-4 text-mist">Sem ranqueada solo/duo.</p>
+        <p className="mt-2 text-parchment">Sem partidas ranqueadas nesta fila.</p>
       ) : (
-        <dl className="mt-4 grid gap-6 sm:grid-cols-4">
-          <Stat label="Elo" value={eloLabel(ranked)} />
-          <Stat label="PDL" value={String(ranked.leaguePoints)} />
-          <Stat label="Vitórias" value={String(ranked.wins)} />
-          <Stat
-            label="Taxa de vitória"
-            value={formatPercent(winRate(ranked.wins, ranked.wins + ranked.losses))}
-          />
-        </dl>
+        <>
+          <div className="mt-3 flex items-center gap-4">
+            <span
+              aria-hidden="true"
+              className={`grid size-14 shrink-0 place-items-center rounded-xl border font-display text-xl font-bold ${
+                TIER_BADGE[ranked.tier] ?? "border-line bg-raised text-parchment"
+              }`}
+            >
+              {tierInitials(ranked.tier)}
+            </span>
+            <div>
+              <p
+                className={`font-display text-2xl font-semibold ${TIER_TEXT[ranked.tier] ?? "text-parchment"}`}
+              >
+                {eloLabel(ranked)}
+              </p>
+              <p className="text-sm text-mist tabular-nums">{ranked.leaguePoints} PDL</p>
+            </div>
+          </div>
+          <div className="mt-3">
+            <WinRateBar wins={ranked.wins} losses={ranked.losses} size="md" />
+          </div>
+          {ranked.hotStreak ? (
+            <p
+              className={`mt-3 w-fit rounded-md border px-2 py-0.5 text-xs font-medium ${TONE_CHIP.good}`}
+            >
+              Em sequência de vitórias
+            </p>
+          ) : null}
+        </>
       )}
     </section>
   );
 }
 
-function ChampionsSection({
+function ChampionsCard({
   champions,
   names,
 }: {
   readonly champions: readonly ChampionUsage[];
-  readonly names: ReadonlyMap<number, ChampionInfo>;
+  readonly names: Champions;
 }) {
   return (
-    <section aria-labelledby="campeoes" className={sectionClass}>
-      <h2 id="campeoes" className={headingClass}>
+    <section aria-labelledby="campeoes" className={`${panelClass} p-4`}>
+      <h2 id="campeoes" className={sectionTitleClass}>
         Campeões mais jogados
       </h2>
-      <p className="mt-1 text-sm text-mist">
-        Nas últimas {RECENT_MATCH_COUNT} partidas ranqueadas solo/duo.
+      <p className="mt-0.5 text-sm text-mist">
+        Nas últimas {RECENT_MATCH_COUNT} ranqueadas solo/duo.
       </p>
 
       {champions.length === 0 ? (
-        <p className="mt-4 text-mist">Nenhuma partida ranqueada solo/duo recente.</p>
+        <p className="mt-3 text-parchment">Nenhuma ranqueada solo/duo recente.</p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[32rem] border-collapse text-sm">
-            <caption className="sr-only">Campeões mais jogados nas partidas recentes</caption>
-            <thead className="border-b border-line text-mist">
-              <tr>
-                <th scope="col" className="py-2 pr-4 text-left font-normal">
-                  Campeão
-                </th>
-                <th scope="col" className={headerClass}>
-                  Jogos
-                </th>
-                <th scope="col" className={headerClass}>
-                  Vitórias
-                </th>
-                <th scope="col" className={headerClass}>
-                  Taxa
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {champions.map((usage) => (
-                <tr key={usage.championId} className="border-b border-line/60">
-                  <td className="py-3 pr-4">
-                    <ChampionName
-                      championId={usage.championId}
-                      fallback={usage.championName}
-                      names={names}
-                    />
-                  </td>
-                  <td className={cellClass}>{usage.games}</td>
-                  <td className={cellClass}>{usage.wins}</td>
-                  <td className={cellClass}>{formatPercent(winRate(usage.wins, usage.games))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="mt-3 flex flex-col gap-2">
+          {champions.map((usage) => {
+            const tone = championTone(usage.wins, usage.games);
+            return (
+              <li key={usage.championId} className="flex items-center gap-3">
+                <ChampionIcon championId={usage.championId} names={names} size={36} />
+                <span className="min-w-0 flex-1 truncate font-medium text-parchment">
+                  {championName(usage.championId, usage.championName, names)}
+                </span>
+                <span className="text-right text-sm tabular-nums">
+                  <span className={`block font-semibold ${TONE_TEXT[tone]}`}>
+                    {formatPercent(winRate(usage.wins, usage.games))}
+                  </span>
+                  <span className="block text-xs text-mist">
+                    {usage.games} {usage.games === 1 ? "jogo" : "jogos"}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </section>
   );
 }
 
-function MatchesSection({
+/**
+ * Cor da taxa com um campeão. A amostra por campeão é pequena (até 20 partidas), então a régua é
+ * mais larga que a da fila: verde a partir de 60%, vermelho abaixo de 40%, com três jogos ou mais.
+ */
+function championTone(wins: number, games: number): Tone {
+  if (games < 3) return "neutral";
+  const rate = wins / games;
+  if (rate >= 0.6) return "good";
+  if (rate < 0.4) return "bad";
+  return "neutral";
+}
+
+function MatchesCard({
   matches,
   names,
+  unavailable,
 }: {
   readonly matches: readonly RecentMatch[];
-  readonly names: ReadonlyMap<number, ChampionInfo>;
+  readonly names: Champions;
+  readonly unavailable: number;
 }) {
+  // Remake não vale PDL: fica fora do placar.
+  const counted = matches.filter((match) => !isRemake(match));
+  const wins = counted.filter((match) => match.win).length;
+
   return (
-    <section aria-labelledby="partidas" className={sectionClass}>
-      <h2 id="partidas" className={headingClass}>
-        Partidas recentes
-      </h2>
+    <section aria-labelledby="partidas" className={`${panelClass} p-4`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="partidas" className={sectionTitleClass}>
+          Partidas recentes
+        </h2>
+        {counted.length > 0 ? (
+          <p className="text-sm text-mist tabular-nums">
+            {wins}V {counted.length - wins}D nas últimas {counted.length}
+          </p>
+        ) : null}
+      </div>
 
       {matches.length === 0 ? (
-        <p className="mt-4 text-mist">Nenhuma partida ranqueada solo/duo recente.</p>
+        <p className="mt-3 text-parchment">Nenhuma ranqueada solo/duo recente.</p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[40rem] border-collapse text-sm">
-            <caption className="sr-only">Partidas ranqueadas solo/duo mais recentes</caption>
-            <thead className="border-b border-line text-mist">
-              <tr>
-                <th scope="col" className="py-2 pr-4 text-left font-normal">
-                  Resultado
-                </th>
-                <th scope="col" className="py-2 pr-4 text-left font-normal">
-                  Campeão
-                </th>
-                <th scope="col" className={headerClass}>
-                  K/M/A
-                </th>
-                <th scope="col" className={headerClass}>
-                  Posição
-                </th>
-                <th scope="col" className={headerClass}>
-                  Duração
-                </th>
-                <th scope="col" className={headerClass}>
-                  Data
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {matches.map((match) => (
-                <tr key={match.matchId} className="border-b border-line/60">
-                  <td
-                    className={`py-3 pr-4 font-semibold ${match.win ? "text-gold-soft" : "text-mist"}`}
-                  >
-                    {match.win ? "Vitória" : "Derrota"}
-                  </td>
-                  <td className="py-3 pr-4">
-                    <ChampionName
-                      championId={match.championId}
-                      fallback={match.championName}
-                      names={names}
-                    />
-                  </td>
-                  <td className={cellClass}>
-                    {kdaLabel(match.kills, match.deaths, match.assists)}
-                  </td>
-                  <td className={muteClass}>
-                    {match.position ? (POSITION_LABELS[match.position] ?? "—") : "—"}
-                  </td>
-                  <td className={muteClass}>{Math.round(match.durationSeconds / 60)} min</td>
-                  <td className={muteClass}>{dateFormat.format(new Date(match.playedAtMs))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="mt-3 flex flex-col gap-1.5">
+          {matches.map((match) => (
+            <MatchRow key={match.matchId} match={match} names={names} />
+          ))}
+        </ul>
       )}
+
+      {unavailable > 0 ? (
+        <p className="mt-3 text-sm text-mist">
+          {unavailable === 1
+            ? "1 partida não pôde ser carregada."
+            : `${unavailable} partidas não puderam ser carregadas.`}
+        </p>
+      ) : null}
     </section>
   );
 }
 
-function ChampionName({
+/** KDA (abates mais assistências, por morte). Sem mortes, divide por um, como os clientes fazem. */
+function kdaRatio(match: RecentMatch): number | null {
+  if (match.kills === null || match.deaths === null || match.assists === null) return null;
+  return (match.kills + match.assists) / Math.max(match.deaths, 1);
+}
+
+function kdaTone(ratio: number): Tone {
+  if (ratio >= 3) return "good";
+  if (ratio < 1.5) return "bad";
+  return "neutral";
+}
+
+/** Vitória em verde, derrota em vermelho e remake em cinza. */
+function resultStyle(match: RecentMatch): { label: string; row: string; text: string } {
+  if (isRemake(match))
+    return { label: "Remake", row: "border-l-mist bg-raised/40", text: "text-mist" };
+  return match.win
+    ? { label: "Vitória", row: "border-l-good bg-good/5", text: "text-good" }
+    : { label: "Derrota", row: "border-l-bad bg-bad/5", text: "text-bad" };
+}
+
+function MatchRow({ match, names }: { readonly match: RecentMatch; readonly names: Champions }) {
+  const remake = isRemake(match);
+  const ratio = remake ? null : kdaRatio(match);
+  const position = match.position ? POSITION_LABELS[match.position] : undefined;
+  const result = resultStyle(match);
+
+  return (
+    <li
+      className={`grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-lg border-l-4 px-3 py-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_7rem_6.5rem] ${result.row}`}
+    >
+      <div>
+        <p className={`font-semibold ${result.text}`}>{result.label}</p>
+        <p className="text-xs text-mist tabular-nums">
+          {Math.round(match.durationSeconds / 60)} min
+        </p>
+      </div>
+
+      <div className="flex min-w-0 items-center gap-3">
+        <ChampionIcon championId={match.championId} names={names} size={40} />
+        <div className="min-w-0">
+          <p className="truncate font-medium text-parchment">
+            {championName(match.championId, match.championName, names)}
+          </p>
+          {position ? <p className="text-xs text-mist">{position}</p> : null}
+        </div>
+      </div>
+
+      <div className="text-right tabular-nums">
+        <p className="font-semibold text-parchment">
+          {kdaLabel(match.kills, match.deaths, match.assists)}
+        </p>
+        {ratio !== null ? (
+          <p className={`text-xs ${TONE_TEXT[kdaTone(ratio)]}`}>{formatDecimal(ratio)} KDA</p>
+        ) : null}
+      </div>
+
+      <p className="col-span-3 text-xs text-mist tabular-nums sm:col-span-1 sm:text-right">
+        {dateFormat.format(new Date(match.playedAtMs))}
+      </p>
+    </li>
+  );
+}
+
+function championName(championId: number, fallback: string | null, names: Champions): string {
+  return names.get(championId)?.name ?? fallback ?? `Campeão ${championId}`;
+}
+
+function ChampionIcon({
   championId,
-  fallback,
   names,
+  size,
 }: {
   readonly championId: number;
-  readonly fallback: string | null;
-  readonly names: ReadonlyMap<number, ChampionInfo>;
+  readonly names: Champions;
+  readonly size: number;
 }) {
   const info = names.get(championId);
-  const name = info?.name ?? fallback ?? `Campeão ${championId}`;
-
+  if (!info) {
+    return (
+      <span
+        aria-hidden="true"
+        className="block shrink-0 rounded-lg bg-line"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   return (
-    <span className="flex items-center gap-3">
-      {info ? (
-        <Image src={info.icon} alt="" width={32} height={32} className="rounded-sm" />
-      ) : (
-        <span aria-hidden="true" className="size-8 rounded-sm bg-line" />
-      )}
-      <span className="text-parchment">{name}</span>
-    </span>
+    <Image src={info.icon} alt="" width={size} height={size} className="shrink-0 rounded-lg" />
   );
-}
-
-function Stat({ label, value }: { readonly label: string; readonly value: string }) {
-  return (
-    <div>
-      <dt className="text-sm text-mist">{label}</dt>
-      <dd className="mt-1 font-display text-2xl text-parchment tabular-nums">{value}</dd>
-    </div>
-  );
-}
-
-export function eloLabel(ranked: RankedSummary): string {
-  const tier = TIER_LABELS[ranked.tier] ?? ranked.tier;
-  return ranked.division ? `${tier} ${ranked.division}` : tier;
 }

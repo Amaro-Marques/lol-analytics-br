@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RoleTable } from "@/components/role-table";
+import { linkClass, mainClass, pageTitleClass } from "@/components/ui";
 import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
 import { latestPatch, statsForChampion } from "@/lib/meta";
 import { groupByRole } from "@/lib/meta-view";
@@ -54,50 +55,42 @@ export default async function ChampionPage({ params }: ChampionPageProps) {
   const groups = groupByRole(rows);
 
   return (
-    <>
-      <header className="mx-auto w-full max-w-5xl px-6 pt-10 pb-8">
-        <Link
-          href="/"
-          className="font-display text-3xl text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-          translate="no"
-        >
-          LoL Analytics BR
-        </Link>
-        <nav aria-label="Caminho" className="mt-4 text-sm text-mist">
-          <Link
-            href="/meta"
-            className="underline underline-offset-4 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-          >
+    <main id="conteudo" className={mainClass}>
+      <header>
+        <nav aria-label="Caminho" className="text-sm text-mist">
+          <Link href="/meta" className={linkClass}>
             Tier list
           </Link>
         </nav>
 
-        <div className="mt-6 flex items-center gap-5">
+        <div className="mt-5 flex items-center gap-5">
           {info ? (
-            <Image src={info.icon} alt="" width={72} height={72} className="rounded-sm" priority />
+            <Image
+              src={info.icon}
+              alt=""
+              width={80}
+              height={80}
+              className="rounded-xl border border-line"
+              priority
+            />
           ) : null}
           <div>
-            <h1 className="font-display text-3xl text-balance text-parchment">{name}</h1>
-            {info ? <p className="mt-1 text-mist">{info.title}</p> : null}
-            <p className="mt-1 text-sm text-mist">Patch {patch} · Brasil · ranqueada solo/duo</p>
+            <h1 className={pageTitleClass}>{name}</h1>
+            {info ? <p className="mt-1 text-mist first-letter:uppercase">{info.title}</p> : null}
+            <p className="mt-1 text-sm text-mist">Patch {patch}, ranqueada solo/duo no Brasil</p>
           </div>
         </div>
       </header>
 
-      <main
-        id="conteudo"
-        className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-12 px-6 pb-16"
-      >
-        {groups.map((group) => (
-          <RoleTable
-            key={group.role}
-            role={group.role}
-            rows={group.rows}
-            champions={champions}
-            linkChampions={false}
-          />
-        ))}
-      </main>
-    </>
+      {groups.map((group) => (
+        <RoleTable
+          key={group.role}
+          role={group.role}
+          rows={group.rows}
+          champions={champions}
+          linkChampions={false}
+        />
+      ))}
+    </main>
   );
 }
