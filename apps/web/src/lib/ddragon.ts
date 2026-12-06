@@ -1,6 +1,6 @@
 /**
- * Nomes e ícones dos campeões pelo Data Dragon, o CDN público da Riot (sem chave). Os dados
- * vêm de uma versão do patch e são cacheados pelo Next por um dia.
+ * Nomes e ícones de campeões, feitiços e runas pelo Data Dragon, o CDN público da Riot (sem
+ * chave). Os dados vêm de uma versão do patch e são cacheados pelo Next por um dia.
  * Uso conforme a documentação do Data Dragon; o site exibe o aviso de não endosso no rodapé.
  */
 
@@ -13,6 +13,17 @@ export interface ChampionInfo {
   readonly title: string;
   /** URL do ícone quadrado do campeão. */
   readonly icon: string;
+  /** Classes do Data Dragon (Fighter, Mage, Assassin, Marksman, Support, Tank). */
+  readonly tags: readonly string[];
+  /** Notas de 0 a 10 do Data Dragon para dano físico e mágico. Servem de estimativa de dano. */
+  readonly attack: number;
+  readonly magic: number;
+}
+
+/** Feitiço de invocador ou runa: nome e ícone. */
+export interface IconInfo {
+  readonly name: string;
+  readonly icon: string;
 }
 
 interface ChampionJson {
@@ -23,8 +34,27 @@ interface ChampionJson {
       readonly name: string;
       readonly title: string;
       readonly image: { readonly full: string };
+      readonly tags?: readonly string[];
+      readonly info?: { readonly attack?: number; readonly magic?: number };
     }
   >;
+}
+
+interface SummonerJson {
+  readonly data: Record<
+    string,
+    { readonly key: string; readonly name: string; readonly image: { readonly full: string } }
+  >;
+}
+
+interface RuneJson {
+  readonly id: number;
+  readonly name: string;
+  readonly icon: string;
+}
+
+interface RuneStyleJson extends RuneJson {
+  readonly slots: readonly { readonly runes: readonly RuneJson[] }[];
 }
 
 /**
@@ -37,14 +67,18 @@ export function versionForPatch(versions: readonly string[], patch: string): str
   );
 }
 
+async function versionFor(patch: string): Promise<string | undefined> {
+  const versions = await fetchJson<string[]>(`${DDRAGON}/api/versions.json`);
+  return versionForPatch(versions, patch);
+}
+
 /**
  * Índice de campeões por id numérico (o `key` do champion.json, o mesmo id da API da Riot).
  * Se o Data Dragon estiver fora, devolve um mapa vazio e a página mostra o id no lugar do nome.
  */
 export async function loadChampionIndex(patch: string): Promise<Map<number, ChampionInfo>> {
   try {
-    const versions = await fetchJson<string[]>(`${DDRAGON}/api/versions.json`);
-    const version = versionForPatch(versions, patch);
+    const version = await versionFor(patch);
     if (version === undefined) return new Map();
 
     const champions = await fetchJson<ChampionJson>(
@@ -56,6 +90,9 @@ export async function loadChampionIndex(patch: string): Promise<Map<number, Cham
         name: champion.name,
         title: champion.title,
         icon: `${DDRAGON}/cdn/${version}/img/champion/${champion.image.full}`,
+        tags: champion.tags ?? [],
+        attack: champion.info?.attack ?? 0,
+        magic: champion.info?.magic ?? 0,
       });
     }
     return index;
@@ -71,6 +108,65 @@ export async function loadChampionIndex(patch: string): Promise<Map<number, Cham
  */
 export function loadLatestChampionIndex(): Promise<Map<number, ChampionInfo>> {
   return loadChampionIndex("");
+}
+
+/** Ícone de perfil na versão mais recente. Null se o Data Dragon estiver fora. */
+export async function profileIconUrl(iconId: number): Promise<string | null> {
+  try {
+    const version = await versionFor("");
+    return version === undefined ? null : `${DDRAGON}/cdn/${version}/img/profileicon/${iconId}.png`;
+  } catch (error) {
+    console.warn("Data Dragon indisponível; perfil sem ícone.", error);
+    return null;
+  }
+}
+
+/** Feitiços de invocador da versão mais recente, por id numérico (4 é Flash, 11 é Golpear). */
+export async function loadLatestSpellIndex(): Promise<Map<number, IconInfo>> {
+  try {
+    const version = await versionFor("");
+    if (version === undefined) return new Map();
+
+    const spells = await fetchJson<SummonerJson>(
+      `${DDRAGON}/cdn/${version}/data/${LOCALE}/summoner.json`,
+    );
+    const index = new Map<number, IconInfo>();
+    for (const spell of Object.values(spells.data)) {
+      index.set(Number(spell.key), {
+        name: spell.name,
+        icon: `${DDRAGON}/cdn/${version}/img/spell/${spell.image.full}`,
+      });
+    }
+    return index;
+  } catch (error) {
+    console.warn("Data Dragon indisponível; feitiços sem ícone.", error);
+    return new Map();
+  }
+}
+
+/** Runas e árvores de runas da versão mais recente, por id (8010 é Conquistador, 8000 é Precisão). */
+export async function loadLatestRuneIndex(): Promise<Map<number, IconInfo>> {
+  try {
+    const version = await versionFor("");
+    if (version === undefined) return new Map();
+
+    const styles = await fetchJson<RuneStyleJson[]>(
+      `${DDRAGON}/cdn/${version}/data/${LOCALE}/runesReforged.json`,
+    );
+    const index = new Map<number, IconInfo>();
+    for (const style of styles) {
+      index.set(style.id, { name: style.name, icon: `${DDRAGON}/cdn/img/${style.icon}` });
+      for (const slot of style.slots) {
+        for (const rune of slot.runes) {
+          index.set(rune.id, { name: rune.name, icon: `${DDRAGON}/cdn/img/${rune.icon}` });
+        }
+      }
+    }
+    return index;
+  } catch (error) {
+    console.warn("Data Dragon indisponível; runas sem ícone.", error);
+    return new Map();
+  }
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
