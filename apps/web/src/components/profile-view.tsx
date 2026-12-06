@@ -26,7 +26,7 @@ const TIER_LABELS: Record<string, string> = {
   CHALLENGER: "Desafiante",
 };
 
-const POSITION_LABELS: Record<string, string> = {
+export const POSITION_LABELS: Record<string, string> = {
   TOP: "Topo",
   JUNGLE: "Selva",
   MIDDLE: "Meio",
@@ -51,9 +51,11 @@ const muteClass = "py-3 pr-4 text-right tabular-nums text-mist first:text-left";
 interface ProfileViewProps {
   readonly profile: Profile;
   readonly champions: ReadonlyMap<number, ChampionInfo>;
+  /** Link para a partida ao vivo. Ausente quando a página está desligada. */
+  readonly liveGameHref?: string;
 }
 
-export function ProfileView({ profile, champions }: ProfileViewProps) {
+export function ProfileView({ profile, champions, liveGameHref }: ProfileViewProps) {
   const name = `${profile.riotId.gameName}#${profile.riotId.tagLine}`;
 
   return (
@@ -70,6 +72,14 @@ export function ProfileView({ profile, champions }: ProfileViewProps) {
         <p className="mt-2 text-mist">
           {REGIONS[profile.region].label} · Nível {profile.level}
         </p>
+        {liveGameHref ? (
+          <Link
+            href={liveGameHref}
+            className="mt-4 inline-block w-fit text-parchment underline underline-offset-4 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+          >
+            Partida ao vivo
+          </Link>
+        ) : null}
       </header>
 
       <main
@@ -282,7 +292,7 @@ function Stat({ label, value }: { readonly label: string; readonly value: string
   );
 }
 
-function eloLabel(ranked: RankedSummary): string {
+export function eloLabel(ranked: RankedSummary): string {
   const tier = TIER_LABELS[ranked.tier] ?? ranked.tier;
   return ranked.division ? `${tier} ${ranked.division}` : tier;
 }

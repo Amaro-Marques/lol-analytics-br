@@ -8,12 +8,15 @@ import { RequestScheduler, type Priority } from "./scheduler";
 import {
   accountSchema,
   apexLeagueSchema,
+  currentGameInfoSchema,
+  leagueEntriesByPuuidSchema,
   leagueEntrySchema,
   matchIdsSchema,
   matchSchema,
   summonerSchema,
   type AccountDto,
   type ApexLeagueDto,
+  type CurrentGameInfoDto,
   type DIVISIONS,
   type LeagueEntryDto,
   type MatchDto,
@@ -91,6 +94,15 @@ export interface RiotClient {
     },
   ): Promise<string[]>;
   getMatch(args: CallOptions & { region: RegionId; matchId: string }): Promise<MatchDto>;
+  /** ACCOUNT-V1 por PUUID (roteamento regional). Usado para o Riot ID de cada participante. */
+  getAccountByPuuid(args: CallOptions & { region: RegionId; puuid: string }): Promise<AccountDto>;
+  /**
+   * SPECTATOR-V5 (plataforma). Devolve 404 quando o jogador não está em partida, e o erro chega
+   * como RiotApiError com status 404.
+   */
+  getActiveGameByPuuid(
+    args: CallOptions & { region: RegionId; puuid: string },
+  ): Promise<CurrentGameInfoDto>;
 }
 
 const DEFAULT_MAX_RETRIES = 3;
@@ -223,7 +235,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
           method: "league-v4/entries/by-puuid",
           priority,
         },
-        z.array(leagueEntrySchema),
+        leagueEntriesByPuuidSchema,
       );
     },
 
@@ -258,6 +270,28 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       return call(
         { url: regionalUrl(routing, path), region, method: "match-v5/match", priority },
         matchSchema,
+      );
+    },
+
+    getAccountByPuuid({ region, puuid, priority }) {
+      const { routing } = getRegion(region);
+      const path = `/riot/account/v1/accounts/by-puuid/${encodeURIComponent(puuid)}`;
+      return call(
+        { url: regionalUrl(routing, path), region, method: "account-v1/by-puuid", priority },
+        accountSchema,
+      );
+    },
+
+    getActiveGameByPuuid({ region, puuid, priority }) {
+      const path = `/lol/spectator/v5/active-games/by-summoner/${encodeURIComponent(puuid)}`;
+      return call(
+        {
+          url: platformUrl(region, path),
+          region,
+          method: "spectator-v5/active-games",
+          priority,
+        },
+        currentGameInfoSchema,
       );
     },
   };

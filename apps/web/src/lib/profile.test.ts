@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LeagueEntryDto, MatchDto, MatchParticipantDto } from "@lol/riot/schemas";
 import {
+  decodeRiotIdSegment,
   kdaLabel,
   parseRiotId,
   parseRiotIdInput,
@@ -78,6 +79,17 @@ describe("parseRiotIdInput", () => {
   it("recusa entradas sem # ou com mais de um #", () => {
     expect(parseRiotIdInput("Foo")).toBeNull();
     expect(parseRiotIdInput("A#B#C")).toBeNull();
+  });
+});
+
+describe("decodeRiotIdSegment", () => {
+  it("desfaz a codificação de URL do nome com espaço", () => {
+    expect(decodeRiotIdSegment("A%20Pequena%20Raposa")).toBe("A Pequena Raposa");
+    expect(parseRiotId(decodeRiotIdSegment("A%20Pequena%20Raposa"), "Hina")).not.toBeNull();
+  });
+
+  it("devolve o texto original quando a codificação é inválida", () => {
+    expect(decodeRiotIdSegment("%E0%A4%A")).toBe("%E0%A4%A");
   });
 });
 
