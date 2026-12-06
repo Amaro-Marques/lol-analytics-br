@@ -29,17 +29,11 @@ import {
   type PlayerStats,
   type RankKind,
 } from "@/lib/live-game";
-import {
-  averageRank,
-  damageProfile,
-  playerTags,
-  type Ally,
-  type PlayerTag,
-  type Tone,
-} from "@/lib/live-insights";
+import { averageRank, damageProfile, playerTags, type Ally } from "@/lib/live-insights";
 import { formatPercent } from "@/lib/meta-view";
 import type { RankedSummary, RiotIdParts } from "@/lib/profile";
 import { GameClock } from "./game-clock";
+import { ResultsStrip, TagList } from "./player-tags";
 import { TEAM_STYLE, TIER_FILL, TIER_TEXT, TONE_CHIP } from "./status-style";
 import { focusRing, linkClass, panelClass, sectionTitleClass } from "./ui";
 import { WinRateBar } from "./win-rate-bar";
@@ -67,12 +61,6 @@ const MODE_LABELS: Record<string, string> = {
   ARAM: "ARAM",
   URF: "URF",
   CHERRY: "Arena",
-};
-
-const TONE_WORD: Record<Tone, string> = {
-  good: "Ponto forte",
-  bad: "Ponto fraco",
-  neutral: "Informação",
 };
 
 const DEFAULT_TEAM = { label: "Time", bar: "bg-mist", text: "text-parchment" };
@@ -657,37 +645,6 @@ async function PlayerInsights({
   );
 }
 
-function TagList({ tags }: { readonly tags: readonly PlayerTag[] }) {
-  return (
-    <ul aria-label="Marcas do jogador" className="mt-2.5 flex flex-wrap gap-1.5">
-      {tags.map((tag) => (
-        <li
-          key={tag.id}
-          title={tag.detail}
-          className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium ${TONE_CHIP[tag.tone]}`}
-        >
-          <ToneGlyph tone={tag.tone} />
-          <span className="sr-only">{TONE_WORD[tag.tone]}: </span>
-          {tag.label}
-          <span className="sr-only">. {tag.detail}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Seta para cima, para baixo ou ponto: a cor não é o único sinal do status. */
-function ToneGlyph({ tone }: { readonly tone: Tone }) {
-  if (tone === "neutral") {
-    return <span aria-hidden="true" className="size-1 rounded-full bg-current" />;
-  }
-  return (
-    <svg aria-hidden="true" viewBox="0 0 8 8" className="size-2 fill-current">
-      {tone === "good" ? <path d="M4 1 7.5 6.5h-7z" /> : <path d="M4 7 .5 1.5h7z" />}
-    </svg>
-  );
-}
-
 function RecentLine({
   stats,
   mastery,
@@ -725,31 +682,6 @@ function RecentLine({
     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mist tabular-nums">
       {items}
     </div>
-  );
-}
-
-/** Vitórias e derrotas recentes, da mais nova (à esquerda) para a mais antiga. */
-function ResultsStrip({ results }: { readonly results: readonly boolean[] }) {
-  const wins = results.filter(Boolean).length;
-  return (
-    <span className="flex items-center gap-1.5">
-      <span className="sr-only">
-        Últimas {results.length} ranqueadas, da mais recente:{" "}
-        {results.map((win) => (win ? "vitória" : "derrota")).join(", ")}.
-      </span>
-      <span aria-hidden="true" className="flex gap-0.5">
-        {results.map((win, index) => (
-          <span
-            // A ordem é fixa (da mais recente), então o índice identifica a partida.
-            key={index}
-            className={`h-3.5 w-1.5 rounded-sm ${win ? "bg-good" : "bg-bad"}`}
-          />
-        ))}
-      </span>
-      <span aria-hidden="true">
-        {wins}V {results.length - wins}D
-      </span>
-    </span>
   );
 }
 
