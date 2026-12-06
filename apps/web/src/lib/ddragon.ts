@@ -65,6 +65,14 @@ export async function loadChampionIndex(patch: string): Promise<Map<number, Cham
   }
 }
 
+/**
+ * Índice da versão mais recente do Data Dragon, para telas sem um patch de referência. Passar um
+ * patch vazio cai no fallback de `versionForPatch`, que usa a primeira versão da lista.
+ */
+export function loadLatestChampionIndex(): Promise<Map<number, ChampionInfo>> {
+  return loadChampionIndex("");
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { next: { revalidate: REVALIDATE_SECONDS } });
   if (!response.ok) {

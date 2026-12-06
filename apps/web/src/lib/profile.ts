@@ -5,7 +5,10 @@ import { getRiotClient } from "./riot";
 
 /** Fila ranqueada solo/duo: id numérico (queueId) e tipo usado pela LEAGUE-V4. */
 export const RANKED_SOLO_QUEUE_ID = 420;
-const RANKED_SOLO_QUEUE_TYPE = "RANKED_SOLO_5x5";
+export const RANKED_SOLO_QUEUE_TYPE = "RANKED_SOLO_5x5";
+/** Ranqueada flex (queueId 440) e o tipo dela na LEAGUE-V4. */
+export const RANKED_FLEX_QUEUE_ID = 440;
+export const RANKED_FLEX_QUEUE_TYPE = "RANKED_FLEX_SR";
 
 /** Partidas ranqueadas solo/duo usadas no histórico e nos campeões mais jogados. */
 export const RECENT_MATCH_COUNT = 20;
@@ -68,6 +71,18 @@ export interface Profile {
 const GAME_NAME_PATTERN = /^.{3,16}$/u;
 const TAG_LINE_PATTERN = /^[\p{L}\p{N}]{3,5}$/u;
 
+/**
+ * Segmento de URL de um Riot ID ("A%20Pequena%20Raposa" vira "A Pequena Raposa"). Aplicar duas
+ * vezes é seguro, porque Riot ID não tem "%". Se a codificação estiver inválida, devolve o texto.
+ */
+export function decodeRiotIdSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /** Valida nome e tag (3 a 16 caracteres para o nome, 3 a 5 letras ou números para a tag). */
 export function parseRiotId(gameName: string, tagLine: string): RiotIdParts | null {
   const name = gameName.trim();
@@ -86,8 +101,17 @@ export function parseRiotIdInput(input: string): RiotIdParts | null {
 /** Elos apex não têm divisão. A Riot manda "I" para eles, então o valor é descartado. */
 const APEX_TIERS = new Set(["MASTER", "GRANDMASTER", "CHALLENGER"]);
 
+/** Elo ranqueado solo/duo. */
 export function rankedSoloFrom(entries: readonly LeagueEntryDto[]): RankedSummary | null {
-  const entry = entries.find((item) => item.queueType === RANKED_SOLO_QUEUE_TYPE);
+  return rankedFrom(entries, RANKED_SOLO_QUEUE_TYPE);
+}
+
+/** Elo ranqueado de uma fila, pelo tipo da LEAGUE-V4 (solo/duo ou flex). */
+export function rankedFrom(
+  entries: readonly LeagueEntryDto[],
+  queueType: string,
+): RankedSummary | null {
+  const entry = entries.find((item) => item.queueType === queueType);
   if (entry === undefined) return null;
   return {
     tier: entry.tier,
