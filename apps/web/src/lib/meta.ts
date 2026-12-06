@@ -1,8 +1,8 @@
 import { unstable_cache } from "next/cache";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { championRoleStats } from "@lol/db/schema";
+import { championBuildOptions, championRoleStats } from "@lol/db/schema";
 import { getDb } from "./db";
-import type { StatRow } from "./meta-view";
+import type { BuildOptionRow, StatRow } from "./meta-view";
 
 /** Região exibida no site: a mesma configurada em INGEST_REGIONS (br1 no recorte inicial). */
 export const DEFAULT_REGION = "br1";
@@ -72,6 +72,36 @@ async function queryStatsForChampion(
   return records.map(toStatRow);
 }
 
+/** Opções de build de um campeão, em todas as posições, no patch e na região. */
+async function queryBuildsForChampion(
+  championId: number,
+  patch: string,
+  region: string,
+): Promise<BuildOptionRow[]> {
+  const records = await getDb()
+    .select({
+      role: championBuildOptions.role,
+      kind: championBuildOptions.kind,
+      ids: championBuildOptions.ids,
+      games: championBuildOptions.games,
+      wins: championBuildOptions.wins,
+    })
+    .from(championBuildOptions)
+    .where(
+      and(
+        eq(championBuildOptions.region, region),
+        eq(championBuildOptions.patch, patch),
+        eq(championBuildOptions.championId, championId),
+      ),
+    )
+    .orderBy(
+      championBuildOptions.role,
+      championBuildOptions.kind,
+      desc(championBuildOptions.games),
+    );
+  return records;
+}
+
 // O Next põe os argumentos na chave do cache, então cada patch e cada campeão tem a sua entrada.
 const cachedLatestPatch = unstable_cache(queryLatestPatch, ["meta", "latest-patch"], CACHE_OPTIONS);
 const cachedStatsForPatch = unstable_cache(
@@ -84,6 +114,20 @@ const cachedStatsForChampion = unstable_cache(
   ["meta", "stats-for-champion"],
   CACHE_OPTIONS,
 );
+
+const cachedBuildsForChampion = unstable_cache(
+  queryBuildsForChampion,
+  ["meta", "builds-for-champion"],
+  CACHE_OPTIONS,
+);
+
+export function buildsForChampion(
+  championId: number,
+  patch: string,
+  region = DEFAULT_REGION,
+): Promise<BuildOptionRow[]> {
+  return cachedBuildsForChampion(championId, patch, region);
+}
 
 export function latestPatch(region = DEFAULT_REGION): Promise<string | null> {
   return cachedLatestPatch(region);

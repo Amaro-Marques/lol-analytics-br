@@ -1,7 +1,12 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { PatchHighlights, PatchHighlightsLoading } from "@/components/patch-highlights";
 import { RiotIdSearch } from "@/components/riot-id-search";
 import { focusRing, mainBaseClass, panelClass } from "@/components/ui";
 import { isLiveGameEnabled } from "@/lib/live-game";
+
+/** Os destaques do patch vêm do banco (com cache de uma hora); a página renderiza por requisição. */
+export const dynamic = "force-dynamic";
 
 interface Destination {
   readonly href: string;
@@ -14,9 +19,9 @@ export default function HomePage() {
   const destinations: Destination[] = [
     {
       href: "/meta",
-      title: "Tier list",
+      title: "Tier list e builds",
       description:
-        "Taxa de vitória, taxa de escolha e limite de Wilson por campeão e posição, no patch atual.",
+        "Tier por posição, runas, itens e feitiços mais usados de cada campeão no patch atual.",
     },
   ];
   if (live) {
@@ -39,13 +44,17 @@ export default function HomePage() {
             : "Elo e campeões de qualquer invocador do Brasil"}
         </h1>
         <p className="mt-4 max-w-xl text-lg text-mist">
-          Busque pelo Riot ID para ver o elo nas filas ranqueadas, os campeões mais jogados e as
-          últimas partidas.
+          Busque pelo Riot ID para ver o elo nas filas ranqueadas, a forma recente, os campeões mais
+          jogados e as últimas partidas.
         </p>
         <div className="mt-8 max-w-3xl">
           <RiotIdSearch variant="hero" id="busca-home" />
         </div>
       </section>
+
+      <Suspense fallback={<PatchHighlightsLoading />}>
+        <PatchHighlights />
+      </Suspense>
 
       <section aria-labelledby="explorar">
         <h2 id="explorar" className="sr-only">

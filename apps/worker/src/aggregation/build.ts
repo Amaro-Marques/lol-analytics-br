@@ -1,4 +1,9 @@
-import type { ChampionRoleStatInsert, RoleCount } from "@lol/db/aggregation";
+import type {
+  BuildOptionCount,
+  ChampionBuildOptionInsert,
+  ChampionRoleStatInsert,
+  RoleCount,
+} from "@lol/db/aggregation";
 import { pickRate, toFourDecimals, wilsonLowerBound, winRate } from "@lol/shared/stats";
 
 export interface BuildInput {
@@ -38,6 +43,27 @@ export function buildChampionRoleStats(input: BuildInput): ChampionRoleStatInser
       wilsonLower: wilson === null ? null : format(wilson),
     };
   });
+}
+
+/**
+ * Linhas de opção de build do patch. A contagem já vem limitada às opções mais jogadas; a escolha
+ * de cada opção é calculada no site, dividindo pelos jogos do campeão na posição.
+ */
+export function buildChampionBuildOptions(
+  region: string,
+  patch: string,
+  counts: readonly BuildOptionCount[],
+): ChampionBuildOptionInsert[] {
+  return counts.map((count) => ({
+    region,
+    patch,
+    role: count.role,
+    championId: count.championId,
+    kind: count.kind,
+    ids: [...count.ids],
+    games: count.games,
+    wins: count.wins,
+  }));
 }
 
 /** Texto com 4 casas, o formato aceito pela coluna `numeric(5,4)`. */

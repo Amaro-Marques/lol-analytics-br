@@ -15,6 +15,7 @@ import {
   upsertPlayers,
   upsertRanks,
 } from "@lol/db/ingestion";
+import type { ItemGroupsLoader } from "../aggregation/items";
 import type { IngestConfig } from "../config";
 import type { IngestJob } from "./jobs";
 import { mapMatch, RANKED_SOLO_QUEUE_ID } from "./map-match";
@@ -33,6 +34,8 @@ export interface HandlerDeps {
   /** Elo mínimo configurado em `INGEST_MIN_TIER`. */
   readonly minTier: Tier;
   readonly now: () => Date;
+  /** Itens completos e botas do patch, que a agregação de builds usa. */
+  readonly itemGroups: ItemGroupsLoader;
 }
 
 const SOLO_QUEUE = "RANKED_SOLO_5x5";

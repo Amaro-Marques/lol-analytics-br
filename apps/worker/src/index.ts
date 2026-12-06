@@ -4,6 +4,7 @@ import { parseServerEnv } from "@lol/shared/env";
 import { Redis } from "ioredis";
 import pino from "pino";
 
+import { createItemGroupsLoader } from "./aggregation/items";
 import { DEFAULT_INGEST_CONFIG } from "./config";
 import type { HandlerDeps } from "./ingestion/handlers";
 import { createMetrics } from "./metrics";
@@ -41,6 +42,9 @@ async function main(): Promise<void> {
     config,
     minTier: env.INGEST_MIN_TIER,
     now: () => new Date(),
+    itemGroups: createItemGroupsLoader((patch, error) => {
+      logger.warn({ patch, err: error }, "Data Dragon indisponível; builds do patch mantidas");
+    }),
   };
 
   const worker = startIngestWorker({

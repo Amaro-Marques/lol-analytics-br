@@ -15,7 +15,10 @@ import {
   type RankedSummary,
   type RecentMatch,
 } from "@/lib/profile";
-import { TIER_BADGE, TIER_TEXT, TONE_CHIP, TONE_TEXT } from "./status-style";
+import { profileSummary, profileTags, type ProfileSummary } from "@/lib/profile-insights";
+import { RoleIcon } from "./meta-ui";
+import { ResultsStrip, TagList } from "./player-tags";
+import { TIER_BADGE, TIER_TEXT, TONE_TEXT } from "./status-style";
 import { mainBaseClass, panelClass, primaryButtonClass, sectionTitleClass } from "./ui";
 import { WinRateBar } from "./win-rate-bar";
 
@@ -39,6 +42,12 @@ interface ProfileViewProps {
 }
 
 export function ProfileView({ profile, champions, iconUrl, liveGameHref }: ProfileViewProps) {
+  const summary = profileSummary(profile.recent);
+  const tags = profileTags(profile, summary, (championId) => {
+    const usage = profile.topChampions.find((item) => item.championId === championId);
+    return championName(championId, usage?.championName ?? null, champions);
+  });
+
   return (
     <main id="conteudo" className={`${mainBaseClass} gap-6`}>
       <header className={`${panelClass} flex flex-wrap items-center gap-5 p-5`}>
@@ -71,6 +80,7 @@ export function ProfileView({ profile, champions, iconUrl, liveGameHref }: Profi
             {profile.riotId.gameName}
             <span className="text-mist">#{profile.riotId.tagLine}</span>
           </h1>
+          {tags.length > 0 ? <TagList tags={tags} className="mt-3" /> : null}
         </div>
 
         {liveGameHref ? (
@@ -87,15 +97,18 @@ export function ProfileView({ profile, champions, iconUrl, liveGameHref }: Profi
       <div className="grid items-start gap-6 lg:grid-cols-[21rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-6">
           <RankCard title="Ranqueada solo/duo" id="solo" ranked={profile.ranked} />
-          <RankCard title="Ranqueada flex" id="flex" ranked={profile.flex} />
+          <RankCard title="Ranqueada flex" id="flex" ranked={profile.flex} showStreak />
           <ChampionsCard champions={profile.topChampions} names={champions} />
         </div>
 
-        <MatchesCard
-          matches={profile.recent}
-          names={champions}
-          unavailable={profile.unavailableMatches}
-        />
+        <div className="flex flex-col gap-6">
+          <FormCard summary={summary} />
+          <MatchesCard
+            matches={profile.recent}
+            names={champions}
+            unavailable={profile.unavailableMatches}
+          />
+        </div>
       </div>
     </main>
   );
@@ -111,10 +124,13 @@ function RankCard({
   title,
   id,
   ranked,
+  showStreak = false,
 }: {
   readonly title: string;
   readonly id: string;
   readonly ranked: RankedSummary | null;
+  /** A sequência da solo/duo já está nas marcas do topo; a da flex aparece no próprio card. */
+  readonly showStreak?: boolean;
 }) {
   const headingId = `elo-${id}`;
   return (
@@ -148,12 +164,18 @@ function RankCard({
           <div className="mt-3">
             <WinRateBar wins={ranked.wins} losses={ranked.losses} size="md" />
           </div>
-          {ranked.hotStreak ? (
-            <p
-              className={`mt-3 w-fit rounded-md border px-2 py-0.5 text-xs font-medium ${TONE_CHIP.good}`}
-            >
-              Em sequência de vitórias
-            </p>
+          {showStreak && ranked.hotStreak ? (
+            <TagList
+              className="mt-3"
+              tags={[
+                {
+                  id: `hot-streak-${id}`,
+                  label: "Em sequência de vitórias",
+                  tone: "good",
+                  detail: "A Riot marca três ou mais vitórias seguidas na fila.",
+                },
+              ]}
+            />
           ) : null}
         </>
       )}
@@ -216,6 +238,82 @@ function championTone(wins: number, games: number): Tone {
   if (rate >= 0.6) return "good";
   if (rate < 0.4) return "bad";
   return "neutral";
+}
+
+/**
+ * Forma recente: resultados em sequência, taxa de vitória, KDA médio e posições jogadas. É o mesmo
+ * resumo que a partida ao vivo mostra de cada jogador.
+ */
+function FormCard({ summary }: { readonly summary: ProfileSummary }) {
+  if (summary.games === 0) return null;
+  const { average, kda, positions, games } = summary;
+
+  return (
+    <section aria-labelledby="forma" className={`${panelClass} p-4`}>
+      <h2 id="forma" className={sectionTitleClass}>
+        Forma recente
+      </h2>
+      <p className="mt-0.5 text-sm text-mist">
+        Nas últimas {games} ranqueadas solo/duo, sem remakes.
+      </p>
+
+      <div className="mt-4 grid gap-x-8 gap-y-5 sm:grid-cols-[auto_auto_minmax(0,1fr)]">
+        <div>
+          <h3 className="text-xs text-mist">Resultados, da mais recente</h3>
+          <div className="mt-2 text-sm text-parchment tabular-nums">
+            <ResultsStrip results={summary.results} size="md" />
+          </div>
+          <div className="mt-2">
+            <WinRateBar wins={summary.wins} losses={games - summary.wins} size="md" />
+          </div>
+        </div>
+
+        <div>
+          <h3 className="text-xs text-mist">KDA médio</h3>
+          {average === null || kda === null ? (
+            <p className="mt-2 text-sm text-mist">Sem placar</p>
+          ) : (
+            <>
+              <p className="mt-2 font-display text-2xl font-semibold text-parchment tabular-nums">
+                {formatDecimal(average.kills)} <span className="text-mist">/</span>{" "}
+                <span className="text-bad">{formatDecimal(average.deaths)}</span>{" "}
+                <span className="text-mist">/</span> {formatDecimal(average.assists)}
+              </p>
+              <p className={`text-sm font-semibold tabular-nums ${TONE_TEXT[kdaTone(kda)]}`}>
+                {formatDecimal(kda)} KDA
+              </p>
+            </>
+          )}
+        </div>
+
+        <div>
+          <h3 className="text-xs text-mist">Posições</h3>
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {positions.map((item) => (
+              <li key={item.position} className="flex items-center gap-2 text-sm">
+                <RoleIcon role={item.position} className="size-4 text-mist" />
+                <span className="w-16 shrink-0 text-parchment">
+                  {POSITION_LABELS[item.position] ?? item.position}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 min-w-6 flex-1 overflow-hidden rounded-full bg-line"
+                >
+                  <span
+                    className="block h-full bg-gold"
+                    style={{ width: `${(item.games / games) * 100}%` }}
+                  />
+                </span>
+                <span className="shrink-0 text-right whitespace-nowrap text-mist tabular-nums">
+                  {item.games} {item.games === 1 ? "jogo" : "jogos"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function MatchesCard({
@@ -309,7 +407,12 @@ function MatchRow({ match, names }: { readonly match: RecentMatch; readonly name
           <p className="truncate font-medium text-parchment">
             {championName(match.championId, match.championName, names)}
           </p>
-          {position ? <p className="text-xs text-mist">{position}</p> : null}
+          {position && match.position ? (
+            <p className="flex items-center gap-1 text-xs text-mist">
+              <RoleIcon role={match.position} className="size-3.5" />
+              {position}
+            </p>
+          ) : null}
         </div>
       </div>
 

@@ -1,8 +1,11 @@
-import { championRoleStats } from "@lol/db/schema";
+import { championBuildOptions, championRoleStats } from "@lol/db/schema";
 import { type MatchInsert, type ParticipantInsert, saveMatch } from "@lol/db/ingestion";
 import { createTestDatabase } from "@lol/db/testing";
 import { describe, expect, it } from "vitest";
 import { aggregateRegion } from "./aggregate";
+
+const ITEM_GROUPS = { completed: [3078, 6333], boots: [3047] };
+const ITEMS = async () => ITEM_GROUPS;
 
 function matchRow(matchId: string, patch: string, region = "br1"): MatchInsert {
   return {
@@ -68,7 +71,7 @@ describe("aggregateRegion", () => {
   it("calcula as linhas de cada patch da região, com amostra mínima de 2 jogos", async () => {
     const db = await seededDatabase();
 
-    const result = await aggregateRegion(db, "br1", 2);
+    const result = await aggregateRegion(db, "br1", 2, ITEMS);
 
     expect(result.patches.map((item) => item.patch).sort()).toEqual(["16.22", "16.23"]);
     const rows = await db.select().from(championRoleStats);
@@ -91,7 +94,7 @@ describe("aggregateRegion", () => {
   it("não mistura as partidas de outra região nem de outro patch", async () => {
     const db = await seededDatabase();
 
-    await aggregateRegion(db, "br1", 2);
+    await aggregateRegion(db, "br1", 2, ITEMS);
 
     const rows = await db.select().from(championRoleStats);
     expect(rows.filter((row) => row.patch === "16.23" && row.championId === 103)).toHaveLength(1);
@@ -103,9 +106,9 @@ describe("aggregateRegion", () => {
   it("é idempotente: reexecutar não duplica nem altera as linhas", async () => {
     const db = await seededDatabase();
 
-    await aggregateRegion(db, "br1", 2);
+    await aggregateRegion(db, "br1", 2, ITEMS);
     const first = await db.select().from(championRoleStats);
-    await aggregateRegion(db, "br1", 2);
+    await aggregateRegion(db, "br1", 2, ITEMS);
     const second = await db.select().from(championRoleStats);
 
     expect(second).toHaveLength(first.length);
@@ -116,13 +119,39 @@ describe("aggregateRegion", () => {
 
   it("não cria nem apaga linhas quando a região não tem partidas", async () => {
     const db = await seededDatabase();
-    await aggregateRegion(db, "br1", 2);
+    await aggregateRegion(db, "br1", 2, ITEMS);
     const before = await db.select().from(championRoleStats);
     expect(before.length).toBeGreaterThan(0);
 
-    const result = await aggregateRegion(db, "euw1", 2);
+    const result = await aggregateRegion(db, "euw1", 2, ITEMS);
 
     expect(result.patches).toEqual([]);
     expect(await db.select().from(championRoleStats)).toHaveLength(before.length);
+  });
+});
+
+describe("aggregateRegion: builds", () => {
+  it("grava as opções de build de cada patch quando os itens do Data Dragon chegam", async () => {
+    const db = await seededDatabase();
+
+    const result = await aggregateRegion(db, "br1", 2, ITEMS);
+
+    const options = await db.select().from(championBuildOptions);
+    const ahriSpells = options.find(
+      (row) => row.patch === "16.23" && row.championId === 103 && row.kind === "spells",
+    );
+    expect(ahriSpells).toMatchObject({ role: "MIDDLE", ids: [4, 14], games: 3, wins: 2 });
+    expect(result.patches.every((item) => item.buildOptions !== null)).toBe(true);
+  });
+
+  it("mantém as builds anteriores quando o Data Dragon não responde", async () => {
+    const db = await seededDatabase();
+    await aggregateRegion(db, "br1", 2, ITEMS);
+    const before = await db.select().from(championBuildOptions);
+
+    const result = await aggregateRegion(db, "br1", 2, async () => null);
+
+    expect(await db.select().from(championBuildOptions)).toHaveLength(before.length);
+    expect(result.patches.every((item) => item.buildOptions === null)).toBe(true);
   });
 });
