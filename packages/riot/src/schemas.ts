@@ -107,6 +107,10 @@ const participantRawSchema = z.object({
   lane: z.string().optional(),
   role: z.string().optional(),
   win: z.boolean(),
+  // Usados pelo perfil (K/D/A). Opcionais para uma partida sem eles não derrubar a ingestão.
+  kills: z.number().int().optional(),
+  deaths: z.number().int().optional(),
+  assists: z.number().int().optional(),
   summoner1Id: z.number().int(),
   summoner2Id: z.number().int(),
   item0: z.number().int(),

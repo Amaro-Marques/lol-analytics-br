@@ -1,10 +1,115 @@
 {
   "skills": {
+    "add-agent-memory": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "058283eb4ddb220c8192a61850c931bab48a3d047cc7a55d8f0dfa7a471f3664",
+      "skillPath": "skills/add-agent-memory/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "add-agent-playbooks": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "d3f46eb3f6d1f48ec35b58eeb3b2a9222d324609f807dc1d3d8d3ba5764d272d",
+      "skillPath": "skills/add-agent-playbooks/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "add-context-gateway": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "2fbd52c872aeae30b63cc4841418f673863b841b51d1effd86226d4146cbcd9d",
+      "skillPath": "skills/add-context-gateway/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "add-intent-router": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "35d560a83df301b1e32ca44eb67b5b1eb62f00ea002f50b6b2b23f379f5aeead",
+      "skillPath": "skills/add-intent-router/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "add-lens": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "1a6cb64c8ddcdc9af592e43cd87095bddc9e3212b494940ca3cf090f2ea19c9a",
+      "skillPath": "skills/add-lens/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "add-redis-iris": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "a6c22c74211f7c7ffe6d38d5699561597b2578017dbd7ecfcf697581b6fae025",
+      "skillPath": "skills/add-redis-iris/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "redis-clustering": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "034c6b0b6a9f2790d28e9fc03b0cd43b957bacd1c1cdd7bd136049f4fbf716f6",
+      "skillPath": "skills/redis-clustering/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "redis-connections": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "4c6e3df793e22814caa266f6c3a02afe7268cdf980c5f6c446081d867c7d817b",
+      "skillPath": "skills/redis-connections/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "redis-core": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "90a1693b597e61a3224a203661e26022f94d2c17cea1f659d826cd783aea34d5",
+      "skillPath": "skills/redis-core/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "redis-docs-mcp": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "9578b180d6dfcca0a65305e56c357514811ad274343847fe229fdedbcc416af7",
+      "skillPath": "skills/redis-docs-mcp/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "redis-observability": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "2a1d69344955231cd98e9ead250b482feb7a84d1197cc48d7846fdc0fa526af9",
+      "skillPath": "skills/redis-observability/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "redis-search": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "28292d817a70b845e1e9fe76f1374a868744a719b3e15061b0686500c49efec0",
+      "skillPath": "skills/redis-search/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "redis-security": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "7dabb9be1e67a8a5b0ddd1eb8bdb0984df6d24117c2aa074dbb2741a2671c825",
+      "skillPath": "skills/redis-security/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
+    "redis-semantic-cache": {
+      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
+      "computedHash": "9aa621f9aeb417ce04b255b38332fff0cf626a229cafe39420bd8dcd68d42481",
+      "skillPath": "skills/redis-semantic-cache/SKILL.md",
+      "source": "redis/agent-skills",
+      "sourceType": "github"
+    },
     "smart-commit": {
       "commit": "33d88c7cadbc3eab54edd33887daf86a5f598c1f",
       "computedHash": "0296c4662295dacfd1aac0cca198374bc5f8e36486c46da4f4c6060a4b4cc610",
       "skillPath": "SKILL.md",
       "source": "m1256569200-cmd/smart-commit",
+      "sourceType": "github"
+    },
+    "supabase": {
+      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "computedHash": "2fbff32fd63b7d31585cacf0ed43e5bf8d05dd20d6c0c751d256cb967a00eec1",
+      "skillPath": "skills/supabase/SKILL.md",
+      "source": "supabase/agent-skills",
       "sourceType": "github"
     },
     "supabase-postgres-best-practices": {

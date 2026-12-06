@@ -218,6 +218,9 @@ importers:
       '@lol/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@lol/riot':
+        specifier: workspace:*
+        version: link:../../packages/riot
       '@lol/shared':
         specifier: workspace:*
         version: link:../../packages/shared

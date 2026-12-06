@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   // Pacotes do monorepo são publicados como fonte TypeScript (sem etapa de build).
-  transpilePackages: ["@lol/db", "@lol/shared"],
+  transpilePackages: ["@lol/db", "@lol/riot", "@lol/shared"],
   images: {
     // Ícones dos campeões vêm do Data Dragon.
     remotePatterns: [{ protocol: "https", hostname: "ddragon.leagueoflegends.com" }],
