@@ -6,7 +6,7 @@ Site de analytics, estudo e consulta de builds meta para League of Legends, insp
 
 ## Status
 
-**Fases 0 e 1 concluídas.** A Fase 2 (ingestão via BullMQ) está no `develop`, sem validação com Redis e Postgres reais ainda. A Fase 3 (agregação por patch) está em revisão. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
+**Fases 0 a 6 mergeadas no `develop`:** ingestão, agregação por patch, site do meta, busca e perfil de invocador, e partida ao vivo. A partida ao vivo fica atrás de flags, desligadas por padrão. **Fase 7 (produção) em andamento:** o build de produção passa. Faltam a hospedagem, a chave de produção da Riot e a medição de performance. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Requisitos
 
@@ -71,6 +71,8 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 - `DATABASE_URL`, `REDIS_URL`: conexões de Postgres e Redis.
 - `INGEST_REGIONS`: regiões ingeridas, separadas por vírgula (padrão `br1`). Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts).
 - `INGEST_MIN_TIER`: elo mínimo para a ingestão (padrão `DIAMOND`).
+- `LIVE_GAME_ENABLED`: liga a página de partida ao vivo (padrão `false`).
+- `LIVE_GAME_STATS_ENABLED`: liga as estatísticas recentes, a maestria e as marcas por jogador (duo, sequência, main, autofill...) na partida ao vivo (padrão `false`). Elas não estão no cliente da partida: manter `false` em produção até a Riot aprovar esse uso (decisões 023 e 024).
 
 Os parâmetros da ingestão e da agregação (profundidade, janela de partidas, intervalos, amostra mínima e concorrência) ficam em [apps/worker/src/config.ts](apps/worker/src/config.ts), para não crescer a lista de variáveis. Rode um único processo de worker por ambiente: o rate limit do cliente Riot fica em memória, e dois processos somariam o limite.
 
