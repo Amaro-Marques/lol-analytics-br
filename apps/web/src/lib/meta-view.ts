@@ -73,3 +73,170 @@ export function formatWilson(value: number | null): string {
 export function sampleLabel(row: StatRow): string {
   return row.wilsonLower === null ? "Abaixo do mínimo" : "Suficiente";
 }
+
+/** Posição a mostrar: a pedida na URL, se tiver dados, ou a primeira disponível. */
+export function selectedRole(requested: string | undefined, available: readonly string[]) {
+  const upper = requested?.toUpperCase();
+  return upper !== undefined && available.includes(upper) ? upper : available[0];
+}
+
+export type Tier = "S" | "A" | "B" | "C" | "D";
+
+/**
+ * Faixas de tier pela posição no ranking de Wilson da posição: S são os 10% melhores, A os 20%
+ * seguintes, B os 30% seguintes, C os 25% seguintes e D o resto. Campeões abaixo da amostra
+ * mínima ficam sem tier.
+ */
+export const TIER_BANDS: readonly { readonly tier: Tier; readonly upTo: number }[] = [
+  { tier: "S", upTo: 0.1 },
+  { tier: "A", upTo: 0.3 },
+  { tier: "B", upTo: 0.6 },
+  { tier: "C", upTo: 0.85 },
+  { tier: "D", upTo: 1 },
+];
+
+export interface TieredRow extends StatRow {
+  /** Posição no ranking da posição (1 é o melhor), ou null abaixo da amostra mínima. */
+  readonly rank: number | null;
+  readonly tier: Tier | null;
+}
+
+/** Ranqueia as linhas de uma posição e dá o tier de cada uma. */
+export function tierRows(rows: readonly StatRow[]): TieredRow[] {
+  const ranked = rankRows(rows);
+  const sufficient = ranked.filter((row) => row.wilsonLower !== null).length;
+  return ranked.map((row, index) => {
+    if (row.wilsonLower === null) return { ...row, rank: null, tier: null };
+    const share = index / sufficient;
+    const band = TIER_BANDS.find((item) => share < item.upTo) ?? TIER_BANDS[TIER_BANDS.length - 1];
+    return { ...row, rank: index + 1, tier: band?.tier ?? "D" };
+  });
+}
+
+/** Faixa de cor da taxa de vitória no meta. */
+export type MetaTone = "good" | "bad" | "neutral";
+
+/** Abaixo disso, a taxa de uma opção oscila demais para ganhar cor. */
+export const META_TONE_MIN_GAMES = 20;
+
+/**
+ * Verde a partir de 52%, vermelho abaixo de 48%: a faixa do meio é empate técnico no meta. Com
+ * poucos jogos, fica neutro.
+ */
+export function metaWinRateTone(winRate: number, games: number): MetaTone {
+  if (games < META_TONE_MIN_GAMES) return "neutral";
+  if (winRate >= 0.52) return "good";
+  if (winRate < 0.48) return "bad";
+  return "neutral";
+}
+
+/** Opção de build lida do banco. `ids` segue o formato do tipo (ver o schema do banco). */
+export interface BuildOptionRow {
+  readonly role: string;
+  readonly kind: string;
+  readonly ids: readonly number[];
+  readonly games: number;
+  readonly wins: number;
+}
+
+export interface RunePage {
+  readonly primaryStyle: number;
+  /** Runa principal primeiro. */
+  readonly primary: readonly number[];
+  readonly secondaryStyle: number;
+  readonly secondary: readonly number[];
+  /** Fragmentos de ataque, flex e defesa. */
+  readonly shards: readonly number[];
+}
+
+/** Lê a página de runas no formato de 11 ids. Null se o formato não bater. */
+export function runePageFrom(ids: readonly number[]): RunePage | null {
+  if (ids.length !== 11) return null;
+  return {
+    primaryStyle: ids[0] ?? 0,
+    primary: ids.slice(1, 5),
+    secondaryStyle: ids[5] ?? 0,
+    secondary: ids.slice(6, 8),
+    shards: ids.slice(8, 11),
+  };
+}
+
+/** Uma opção com escolha (fração dos jogos do campeão na posição) e taxa de vitória. */
+export interface BuildChoice<T> {
+  readonly value: T;
+  readonly games: number;
+  readonly wins: number;
+  readonly pickRate: number;
+  readonly winRate: number;
+}
+
+export interface RoleBuild {
+  readonly runePages: readonly BuildChoice<RunePage>[];
+  readonly keystones: readonly BuildChoice<number>[];
+  readonly spells: readonly BuildChoice<readonly number[]>[];
+  readonly core: readonly BuildChoice<readonly number[]>[];
+  readonly boots: readonly BuildChoice<number>[];
+  readonly items: readonly BuildChoice<number>[];
+}
+
+/**
+ * Monta a build de uma posição a partir das opções do banco. `roleGames` são os jogos do campeão
+ * na posição, o denominador da escolha. As opções vêm das mais jogadas para as menos.
+ */
+export function roleBuildFrom(options: readonly BuildOptionRow[], roleGames: number): RoleBuild {
+  const choices = <T>(kind: string, value: (ids: readonly number[]) => T | null) =>
+    options
+      .filter((option) => option.kind === kind)
+      .toSorted((a, b) => b.games - a.games || b.wins - a.wins)
+      .flatMap((option) => {
+        const parsed = value(option.ids);
+        if (parsed === null) return [];
+        return [
+          {
+            value: parsed,
+            games: option.games,
+            wins: option.wins,
+            pickRate: roleGames > 0 ? option.games / roleGames : 0,
+            winRate: option.games > 0 ? option.wins / option.games : 0,
+          },
+        ];
+      });
+  const single = (ids: readonly number[]) => ids[0] ?? null;
+
+  return {
+    runePages: choices("rune_page", runePageFrom),
+    keystones: choices("keystone", single),
+    spells: choices("spells", (ids) => ids),
+    core: choices("core", (ids) => ids),
+    boots: choices("boots", single),
+    items: choices("item", single),
+  };
+}
+
+/**
+ * Página de runas em destaque: a mais usada entre as que levam a runa principal mais escolhida.
+ * As páginas exatas se espalham em variações, então a mais usada no geral pode ser de outra runa
+ * principal. Sem página com essa runa, fica a mais usada.
+ */
+export function featuredRunePage(build: RoleBuild): BuildChoice<RunePage> | undefined {
+  const keystone = build.keystones[0]?.value;
+  return build.runePages.find((page) => page.value.primary[0] === keystone) ?? build.runePages[0];
+}
+
+/** Uma build sem nenhuma opção: a agregação ainda não rodou para o patch. */
+export function isEmptyBuild(build: RoleBuild): boolean {
+  return Object.values(build).every((list: readonly unknown[]) => list.length === 0);
+}
+
+/** Fragmentos de runa (não estão no runesReforged.json do Data Dragon). */
+export const SHARD_LABELS: Readonly<Record<number, string>> = {
+  5001: "Vida por nível",
+  5002: "Armadura",
+  5003: "Resistência mágica",
+  5005: "Velocidade de ataque",
+  5007: "Aceleração de habilidade",
+  5008: "Força adaptativa",
+  5010: "Velocidade de movimento",
+  5011: "Vida",
+  5013: "Tenacidade e resistência a lentidão",
+};
