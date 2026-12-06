@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { fileURLToPath } from "node:url";
@@ -6,11 +7,13 @@ import { describe, expect, it } from "vitest";
 import {
   type Database,
   findExistingMatchIds,
+  findMatchesWithoutSkillOrder,
   getLastFetchedAt,
   markFetched,
   MATCH_IDS_KIND,
   type PlayerInsert,
   saveMatch,
+  saveSkillOrders,
   upsertPlayers,
   upsertRanks,
 } from "./ingestion";
@@ -164,6 +167,39 @@ describe("findExistingMatchIds", () => {
     const db = await createTestDb();
 
     expect((await findExistingMatchIds(db, [])).size).toBe(0);
+  });
+});
+
+describe("ordem de habilidades", () => {
+  it("grava a ordem dos participantes e tira a partida da lista do backfill", async () => {
+    const db = await createTestDb();
+    await saveMatch(db, match, [participant, { ...participant, puuid: "puuid-2", teamId: 200 }]);
+    await saveMatch(db, { ...match, matchId: "BR1_3000000002" }, [
+      { ...participant, matchId: "BR1_3000000002", skillOrder: "QWE" },
+    ]);
+
+    expect(await findMatchesWithoutSkillOrder(db, "br1")).toEqual([match.matchId]);
+
+    await saveSkillOrders(
+      db,
+      match.matchId,
+      new Map([
+        ["puuid-1", "QEWQQRQEQEREEWWRWW"],
+        ["puuid-2", ""],
+        ["outro-puuid", "WWW"],
+      ]),
+    );
+
+    const rows = await db
+      .select({ puuid: matchParticipants.puuid, skillOrder: matchParticipants.skillOrder })
+      .from(matchParticipants)
+      .where(eq(matchParticipants.matchId, match.matchId))
+      .orderBy(matchParticipants.puuid);
+    expect(rows).toEqual([
+      { puuid: "puuid-1", skillOrder: "QEWQQRQEQEREEWWRWW" },
+      { puuid: "puuid-2", skillOrder: "" },
+    ]);
+    expect(await findMatchesWithoutSkillOrder(db, "br1")).toEqual([]);
   });
 });
 

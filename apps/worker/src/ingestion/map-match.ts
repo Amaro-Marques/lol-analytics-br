@@ -1,4 +1,4 @@
-import type { MatchDto } from "@lol/riot/schemas";
+import type { MatchDto, MatchTimelineDto } from "@lol/riot/schemas";
 import type { MatchInsert, ParticipantInsert } from "@lol/db/ingestion";
 import { patchFromGameVersion } from "./patch";
 
@@ -68,4 +68,27 @@ export function mapMatch(dto: MatchDto, region: string): MapResult {
       puuids: info.participants.map((participant) => participant.puuid),
     },
   };
+}
+
+const SKILL_KEYS = ["Q", "W", "E", "R"] as const;
+/** Um ponto por nível: depois do 18 não há mais pontos a gastar. */
+export const MAX_SKILL_POINTS = 18;
+
+/**
+ * Ordem de habilidades de cada participante da timeline, em letras ("QEWQQRQEQ..."): uma por
+ * ponto gasto, até o nível 18. Evoluções (EVOLVE) não gastam ponto e ficam de fora. Todo
+ * participante da timeline entra no mapa, com texto vazio se não gastou nenhum ponto.
+ */
+export function skillOrdersFrom(timeline: MatchTimelineDto): Map<string, string> {
+  const orders = new Map<string, string>(timeline.participants.map((puuid) => [puuid, ""]));
+  for (const event of timeline.skillLevelUps) {
+    if (event.levelUpType !== "NORMAL") continue;
+    const puuid = timeline.participants[event.participantId - 1];
+    const current = puuid === undefined ? undefined : orders.get(puuid);
+    if (puuid === undefined || current === undefined || current.length >= MAX_SKILL_POINTS) {
+      continue;
+    }
+    orders.set(puuid, current + SKILL_KEYS[event.skillSlot - 1]);
+  }
+  return orders;
 }

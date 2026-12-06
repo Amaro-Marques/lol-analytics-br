@@ -1,4 +1,9 @@
-import { matchSchema, type MatchDto } from "@lol/riot/schemas";
+import {
+  matchSchema,
+  matchTimelineSchema,
+  type MatchDto,
+  type MatchTimelineDto,
+} from "@lol/riot/schemas";
 
 interface MatchOverrides {
   readonly matchId?: string;
@@ -80,4 +85,30 @@ export function buildMatch(overrides: MatchOverrides = {}): MatchDto {
     },
   };
   return matchSchema.parse(raw);
+}
+
+/**
+ * Timeline de exemplo para a partida de `buildMatch` (participantes p1 e p2). Cada item é
+ * `[participantId, skillSlot]` ou `[participantId, skillSlot, levelUpType]`.
+ */
+export function buildTimeline(
+  levelUps: readonly (readonly [number, number] | readonly [number, number, string])[] = [],
+  matchId = "BR1_3000000001",
+): MatchTimelineDto {
+  return matchTimelineSchema.parse({
+    metadata: { matchId, participants: ["p1", "p2"] },
+    info: {
+      frames: [
+        {
+          events: levelUps.map(([participantId, skillSlot, levelUpType = "NORMAL"], index) => ({
+            type: "SKILL_LEVEL_UP",
+            timestamp: index * 1000,
+            participantId,
+            skillSlot,
+            levelUpType,
+          })),
+        },
+      ],
+    },
+  });
 }

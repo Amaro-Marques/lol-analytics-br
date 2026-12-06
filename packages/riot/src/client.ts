@@ -14,6 +14,7 @@ import {
   leagueEntrySchema,
   matchIdsSchema,
   matchSchema,
+  matchTimelineSchema,
   summonerSchema,
   type AccountDto,
   type ApexLeagueDto,
@@ -22,6 +23,7 @@ import {
   type DIVISIONS,
   type LeagueEntryDto,
   type MatchDto,
+  type MatchTimelineDto,
   type SummonerDto,
 } from "./schemas";
 
@@ -96,6 +98,10 @@ export interface RiotClient {
     },
   ): Promise<string[]>;
   getMatch(args: CallOptions & { region: RegionId; matchId: string }): Promise<MatchDto>;
+  /** MATCH-V5 timeline: os pontos de habilidade de cada participante, em ordem. */
+  getMatchTimeline(
+    args: CallOptions & { region: RegionId; matchId: string },
+  ): Promise<MatchTimelineDto>;
   /** ACCOUNT-V1 por PUUID (roteamento regional). Usado para o Riot ID de cada participante. */
   getAccountByPuuid(args: CallOptions & { region: RegionId; puuid: string }): Promise<AccountDto>;
   /**
@@ -276,6 +282,15 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       return call(
         { url: regionalUrl(routing, path), region, method: "match-v5/match", priority },
         matchSchema,
+      );
+    },
+
+    getMatchTimeline({ region, matchId, priority }) {
+      const { routing } = getRegion(region);
+      const path = `/lol/match/v5/matches/${encodeURIComponent(matchId)}/timeline`;
+      return call(
+        { url: regionalUrl(routing, path), region, method: "match-v5/timeline", priority },
+        matchTimelineSchema,
       );
     },
 

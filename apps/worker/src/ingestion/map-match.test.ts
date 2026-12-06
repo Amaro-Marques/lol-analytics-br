@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { mapMatch } from "./map-match";
+import { MAX_SKILL_POINTS, mapMatch, skillOrdersFrom } from "./map-match";
 import { patchFromGameVersion } from "./patch";
-import { buildMatch } from "./test-fixtures";
+import { buildMatch, buildTimeline } from "./test-fixtures";
 
 describe("patchFromGameVersion", () => {
   it("usa major e minor da versão do jogo", () => {
@@ -48,5 +48,38 @@ describe("mapMatch", () => {
     const result = mapMatch(buildMatch({ queueId: 440 }), "br1");
 
     expect(result).toEqual({ ok: false, reason: "fila 440 fora do escopo" });
+  });
+});
+
+describe("skillOrdersFrom", () => {
+  it("monta a ordem em letras por participante e ignora evoluções", () => {
+    const orders = skillOrdersFrom(
+      buildTimeline([
+        [1, 1],
+        [1, 3],
+        [2, 2],
+        [1, 1, "EVOLVE"],
+        [1, 4],
+      ]),
+    );
+
+    expect(orders).toEqual(
+      new Map([
+        ["p1", "QER"],
+        ["p2", "W"],
+      ]),
+    );
+  });
+
+  it("para no nível 18 e deixa vazio quem não gastou pontos", () => {
+    const levelUps = Array.from({ length: 20 }, () => [1, 1] as const);
+    const orders = skillOrdersFrom(buildTimeline(levelUps));
+
+    expect(orders.get("p1")).toHaveLength(MAX_SKILL_POINTS);
+    expect(orders.get("p2")).toBe("");
+  });
+
+  it("ignora participante fora da lista da timeline", () => {
+    expect(skillOrdersFrom(buildTimeline([[7, 1]])).get("p1")).toBe("");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apexLeagueSchema, leagueEntrySchema, matchSchema } from "./schemas";
+import { apexLeagueSchema, leagueEntrySchema, matchSchema, matchTimelineSchema } from "./schemas";
 
 const perks = {
   statPerks: { defense: 5002, flex: 5008, offense: 5005 },
@@ -153,5 +153,52 @@ describe("leagueEntrySchema", () => {
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe("matchTimelineSchema", () => {
+  const levelUp = (participantId: number, skillSlot: number, levelUpType = "NORMAL") => ({
+    type: "SKILL_LEVEL_UP",
+    timestamp: 1000,
+    participantId,
+    skillSlot,
+    levelUpType,
+  });
+  const timeline = {
+    metadata: { matchId: "BR1_1", dataVersion: "2", participants: ["puuid-1", "puuid-2"] },
+    info: {
+      frameInterval: 60_000,
+      participants: [{ participantId: 1, puuid: "puuid-1" }],
+      frames: [
+        {
+          timestamp: 0,
+          participantFrames: {},
+          events: [{ type: "ITEM_PURCHASED", participantId: 1, itemId: 1055 }, levelUp(1, 1)],
+        },
+        {
+          timestamp: 60_000,
+          events: [levelUp(2, 3), levelUp(1, 3, "EVOLVE"), { type: "SKILL_LEVEL_UP" }],
+        },
+      ],
+    },
+  };
+
+  it("guarda só os pontos de habilidade, na ordem dos quadros", () => {
+    const parsed = matchTimelineSchema.parse(timeline);
+
+    expect(parsed.matchId).toBe("BR1_1");
+    expect(parsed.participants).toEqual(["puuid-1", "puuid-2"]);
+    expect(parsed.skillLevelUps.map((event) => [event.participantId, event.skillSlot])).toEqual([
+      [1, 1],
+      [2, 3],
+      [1, 3],
+    ]);
+    expect(parsed.skillLevelUps[2]?.levelUpType).toBe("EVOLVE");
+  });
+
+  it("rejeita timeline sem quadros", () => {
+    const invalid = { ...timeline, info: { participants: [] } };
+
+    expect(matchTimelineSchema.safeParse(invalid).success).toBe(false);
   });
 });

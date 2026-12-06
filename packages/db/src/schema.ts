@@ -69,7 +69,10 @@ export const matchParticipants = pgTable(
     runes: jsonb("runes").notNull(),
     /** Itens finais, na ordem item0 a item6 (zero quando o slot está vazio). */
     items: integer("items").array().notNull(),
-    /** Ordem de habilidades (timeline). Preenchido na Fase 2 se a timeline for coletada. */
+    /**
+     * Ordem de habilidades lida da timeline: uma letra (Q, W, E ou R) por ponto gasto, até o
+     * nível 18. Vazio quando a timeline não trouxe pontos do jogador; nulo quando não foi lida.
+     */
     skillOrder: text("skill_order"),
     win: boolean("win").notNull(),
   },
@@ -186,17 +189,30 @@ export const championRoleStats = pgTable(
  *   de ataque, flex e defesa (11 ids, nessa ordem);
  * - `spells`: os dois feitiços, do menor id para o maior;
  * - `boots`: a bota;
- * - `item`: um item completo além dos dois da build.
+ * - `item`: um item completo além dos dois da build;
+ * - `skill_order`: os primeiros 13 pontos de habilidade, em ordem (1 Q, 2 W, 3 E, 4 R);
+ * - `skill_max`: Q, W e E na ordem em que chegam ao máximo (1 Q, 2 W, 3 E).
+ *
+ * `skill_order` e `skill_max` são do campeão na posição, não de uma build: ficam com `build` vazio.
  */
-export const BUILD_OPTION_KINDS = ["build", "rune_page", "spells", "boots", "item"] as const;
+export const BUILD_OPTION_KINDS = [
+  "build",
+  "rune_page",
+  "spells",
+  "boots",
+  "item",
+  "skill_order",
+  "skill_max",
+] as const;
 
 export type BuildOptionKind = (typeof BUILD_OPTION_KINDS)[number];
 
 /**
  * Builds mais usadas por um campeão numa posição, por patch e região, e as runas, feitiços, botas
  * e itens usados com cada uma. Uma build é a runa principal com um par de itens completos que
- * terminaram a partida juntos. Vêm de `match_participants`, sem a timeline: não há ordem de compra
- * nem itens iniciais. Como `champion_role_stats`, é recalculada inteira por (região, patch).
+ * terminaram a partida juntos. Vêm de `match_participants`: a ordem de habilidades vem da timeline,
+ * mas não há ordem de compra nem itens iniciais. Como `champion_role_stats`, é recalculada inteira
+ * por (região, patch).
  */
 export const championBuildOptions = pgTable(
   "champion_build_options",
@@ -206,7 +222,10 @@ export const championBuildOptions = pgTable(
     patch: text("patch").notNull(),
     role: text("role").notNull(),
     championId: integer("champion_id").notNull(),
-    /** Build a que a opção pertence: runa principal e os dois itens. Na linha `build`, igual a `ids`. */
+    /**
+     * Build a que a opção pertence: runa principal e os dois itens. Na linha `build`, igual a `ids`;
+     * vazio na ordem de habilidades, que é do campeão na posição.
+     */
     build: integer("build").array().notNull(),
     kind: text("kind").$type<BuildOptionKind>().notNull(),
     /** Ids da opção, no formato do tipo (ver BUILD_OPTION_KINDS). */
@@ -230,7 +249,7 @@ export const championBuildOptions = pgTable(
     ),
     check(
       "champion_build_options_kind_check",
-      sql`${table.kind} in ('build', 'rune_page', 'spells', 'boots', 'item')`,
+      sql`${table.kind} in ('build', 'rune_page', 'spells', 'boots', 'item', 'skill_order', 'skill_max')`,
     ),
   ],
 );

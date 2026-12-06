@@ -1,6 +1,7 @@
 import {
   countBuildOptions,
   countChampionRoles,
+  countSkillOptions,
   listPatches,
   replaceChampionBuildOptions,
   replaceChampionRoleStats,
@@ -23,7 +24,8 @@ export interface AggregateResult {
  * transação, então reexecutar a agregação não duplica linhas nem deixa um patch pela metade.
  *
  * As builds dependem dos itens do Data Dragon. Se ele não responder, as builds do patch ficam como
- * estavam (em vez de perder botas e itens) e a próxima agregação tenta de novo.
+ * estavam (em vez de perder botas e itens) e a próxima agregação tenta de novo. A ordem de
+ * habilidades vai na mesma tabela e é recalculada junto com as builds.
  */
 export async function aggregateRegion(
   db: Database,
@@ -42,11 +44,10 @@ export async function aggregateRegion(
     let buildOptions: number | null = null;
     const items = await itemGroups(patch);
     if (items !== null) {
-      const options = buildChampionBuildOptions(
-        region,
-        patch,
-        await countBuildOptions(db, region, patch, items),
-      );
+      const options = buildChampionBuildOptions(region, patch, [
+        ...(await countBuildOptions(db, region, patch, items)),
+        ...(await countSkillOptions(db, region, patch)),
+      ]);
       await replaceChampionBuildOptions(db, region, patch, options);
       buildOptions = options.length;
     }

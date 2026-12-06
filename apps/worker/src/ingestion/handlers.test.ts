@@ -19,7 +19,7 @@ import {
   type IngestRiot,
   tiersFrom,
 } from "./handlers";
-import { buildMatch } from "./test-fixtures";
+import { buildMatch, buildTimeline } from "./test-fixtures";
 import { players, playerRanks, matches, matchParticipants } from "@lol/db/schema";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -59,6 +59,7 @@ async function harness(riot: Partial<IngestRiot>, minTier: HandlerDeps["minTier"
       getApexLeague: unexpected,
       getMatchIds: unexpected,
       getMatch: unexpected,
+      getMatchTimeline: async () => buildTimeline(),
       ...riot,
     } as IngestRiot,
     enqueue: async (job) => {
@@ -235,9 +236,52 @@ describe("handleMatch", () => {
     expect(await db.select().from(matches)).toHaveLength(0);
   });
 
-  it("recusa partidas fora da fila solo/duo sem gravar nada", async () => {
+  it("grava a ordem de habilidades lida da timeline", async () => {
+    const { deps, db } = await harness({
+      getMatch: async () => buildMatch(),
+      getMatchTimeline: async () =>
+        buildTimeline([
+          [1, 1],
+          [2, 3],
+          [1, 3],
+          [1, 2, "EVOLVE"],
+          [1, 4],
+        ]),
+    });
+
+    await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 0 });
+
+    const rows = await db
+      .select({ puuid: matchParticipants.puuid, skillOrder: matchParticipants.skillOrder })
+      .from(matchParticipants)
+      .orderBy(matchParticipants.puuid);
+    expect(rows).toEqual([
+      { puuid: "p1", skillOrder: "QER" },
+      { puuid: "p2", skillOrder: "E" },
+    ]);
+  });
+
+  it("sem timeline (404), grava a partida sem a ordem de habilidades", async () => {
+    const { deps, db } = await harness({
+      getMatch: async () => buildMatch(),
+      getMatchTimeline: async () => {
+        throw new RiotApiError(404, "/lol/match/v5/matches/BR1_3000000001/timeline");
+      },
+    });
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 1 });
+
+    expect(result).toEqual({ status: "saved", participants: 2, expanded: false });
+    const rows = await db
+      .select({ skillOrder: matchParticipants.skillOrder })
+      .from(matchParticipants);
+    expect(rows).toEqual([{ skillOrder: null }, { skillOrder: null }]);
+  });
+
+  it("recusa partidas fora da fila solo/duo sem gravar nada nem pedir a timeline", async () => {
     const { deps, db } = await harness({
       getMatch: async () => buildMatch({ queueId: 440 }),
+      getMatchTimeline: unexpected,
     });
 
     const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 0 });

@@ -214,6 +214,50 @@ describe("createRiotClient", () => {
     expect(entries[0]?.queueType).toBe("RANKED_SOLO_5x5");
   });
 
+  it("MATCH-V5 timeline usa o cluster regional e devolve os pontos de habilidade", async () => {
+    const fetchMock = scriptedFetch(
+      json({
+        metadata: { matchId: "BR1_1", participants: ["puuid-1"] },
+        info: {
+          frames: [
+            {
+              events: [
+                {
+                  type: "SKILL_LEVEL_UP",
+                  timestamp: 500,
+                  participantId: 1,
+                  skillSlot: 2,
+                  levelUpType: "NORMAL",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const client = createRiotClient({ apiKey: "RGAPI-teste", fetch: fetchMock });
+
+    const timeline = await client.getMatchTimeline({
+      region: "br1",
+      matchId: "BR1_1",
+      priority: "ingest",
+    });
+
+    expect(timeline.skillLevelUps).toEqual([
+      {
+        type: "SKILL_LEVEL_UP",
+        timestamp: 500,
+        participantId: 1,
+        skillSlot: 2,
+        levelUpType: "NORMAL",
+      },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://americas.api.riotgames.com/lol/match/v5/matches/BR1_1/timeline",
+      expect.anything(),
+    );
+  });
+
   it("resposta fora do schema vira RiotResponseError e não é repetida", async () => {
     const fetchMock = scriptedFetch(json({ puuid: "" }));
     const client = createRiotClient({ apiKey: "k", fetch: fetchMock });

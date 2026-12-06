@@ -203,6 +203,43 @@ export const matchSchema = z.object({
 });
 export type MatchDto = z.infer<typeof matchSchema>;
 
+/** Um ponto de habilidade gasto. `skillSlot`: 1 Q, 2 W, 3 E, 4 R. EVOLVE é evolução, não ponto. */
+const skillLevelUpSchema = z.object({
+  type: z.literal("SKILL_LEVEL_UP"),
+  timestamp: z.number(),
+  participantId: z.number().int().min(1).max(10),
+  skillSlot: z.number().int().min(1).max(4),
+  levelUpType: z.string(),
+});
+export type SkillLevelUpDto = z.infer<typeof skillLevelUpSchema>;
+
+/**
+ * MATCH-V5 timeline: só os pontos de habilidade de cada participante. Os demais eventos e os
+ * quadros por minuto são descartados na leitura; um evento fora do formato é ignorado sem
+ * derrubar a partida. `participantId` segue a ordem de `metadata.participants` (1 a 10).
+ */
+export const matchTimelineSchema = z
+  .object({
+    metadata: z.object({
+      matchId: z.string().min(1),
+      participants: z.array(z.string()),
+    }),
+    info: z.object({
+      frames: z.array(z.object({ events: z.array(z.unknown()) })),
+    }),
+  })
+  .transform(({ metadata, info }) => ({
+    matchId: metadata.matchId,
+    participants: metadata.participants,
+    skillLevelUps: info.frames.flatMap((frame) =>
+      frame.events.flatMap((event) => {
+        const parsed = skillLevelUpSchema.safeParse(event);
+        return parsed.success ? [parsed.data] : [];
+      }),
+    ),
+  }));
+export type MatchTimelineDto = z.infer<typeof matchTimelineSchema>;
+
 /**
  * SPECTATOR-V5: partida em andamento (plataforma). Só os campos que a página usa. O bloco
  * `observers.encryptionKey` não está listado de propósito: o Zod descarta, e a chave não sai

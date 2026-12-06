@@ -2,7 +2,7 @@
  * Consultas da ingestão. Todas são idempotentes: rodar de novo o mesmo trabalho não duplica
  * partidas, participantes, jogadores nem ranks.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type * as schema from "./schema";
 import { ingestionState, matchParticipants, matches, playerRanks, players } from "./schema";
@@ -117,6 +117,45 @@ export async function findExistingMatchIds(
     .from(matches)
     .where(inArray(matches.matchId, [...matchIds]));
   return new Set(rows.map((row) => row.matchId));
+}
+
+/**
+ * Partidas da região com algum participante ainda sem ordem de habilidades, das mais novas para
+ * as mais antigas. Usado pelo backfill da timeline.
+ */
+export async function findMatchesWithoutSkillOrder(
+  db: Database,
+  region: string,
+): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ matchId: matchParticipants.matchId })
+    .from(matchParticipants)
+    .where(and(eq(matchParticipants.region, region), isNull(matchParticipants.skillOrder)))
+    .orderBy(desc(matchParticipants.matchId));
+  return rows.map((row) => row.matchId);
+}
+
+/**
+ * Grava a ordem de habilidades dos participantes de uma partida já salva, num só UPDATE.
+ * `orders` vai de puuid para a ordem em letras ("QWEQ..."); puuid fora da partida é ignorado.
+ */
+export async function saveSkillOrders(
+  db: Database,
+  matchId: string,
+  orders: ReadonlyMap<string, string>,
+): Promise<void> {
+  if (orders.size === 0) return;
+
+  const values = sql.join(
+    [...orders].map(([puuid, order]) => sql`(${puuid}::text, ${order}::text)`),
+    sql`, `,
+  );
+  await db.execute(sql`
+    update match_participants as participant
+    set skill_order = incoming.skill_order
+    from (values ${values}) as incoming (puuid, skill_order)
+    where participant.match_id = ${matchId} and participant.puuid = incoming.puuid
+  `);
 }
 
 /** Quando a região/escopo foi coletado pela última vez, ou `null` se nunca foi. */

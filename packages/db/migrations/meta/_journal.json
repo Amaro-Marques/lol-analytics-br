@@ -43,6 +43,13 @@
       "when": 1796541412775,
       "tag": "0005_champion_builds",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796573255481,
+      "tag": "0006_skill_options",
+      "breakpoints": true
     }
   ]
 }

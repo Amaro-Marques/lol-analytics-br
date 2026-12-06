@@ -18,12 +18,12 @@ import {
 import type { ItemGroupsLoader } from "../aggregation/items";
 import type { IngestConfig } from "../config";
 import type { IngestJob } from "./jobs";
-import { mapMatch, RANKED_SOLO_QUEUE_ID } from "./map-match";
+import { mapMatch, RANKED_SOLO_QUEUE_ID, skillOrdersFrom } from "./map-match";
 
 /** Só o que os handlers usam, para os testes trocarem a API por uma versão falsa. */
 export type IngestRiot = Pick<
   RiotClient,
-  "getLeagueEntries" | "getApexLeague" | "getMatchIds" | "getMatch"
+  "getLeagueEntries" | "getApexLeague" | "getMatchIds" | "getMatch" | "getMatchTimeline"
 >;
 
 export interface HandlerDeps {
@@ -225,6 +225,13 @@ export async function handleMatch(
   const mapped = mapMatch(dto, input.region);
   if (!mapped.ok) return { status: "skipped", reason: mapped.reason };
 
+  // A timeline só é pedida para partidas que serão gravadas: custa uma chamada a mais por partida.
+  const skillOrders = await fetchSkillOrders(deps, input);
+  const participants = mapped.value.participants.map((participant) => ({
+    ...participant,
+    skillOrder: skillOrders.get(participant.puuid) ?? null,
+  }));
+
   const now = deps.now();
   const childDepth = input.depth + 1;
   const players: PlayerInsert[] = mapped.value.puuids.map((puuid) => ({
@@ -236,7 +243,7 @@ export async function handleMatch(
 
   // Partida, participantes e jogadores na mesma transação: se os jogadores falham, a partida
   // também é desfeita e a nova tentativa grava tudo (ver saveMatch).
-  const inserted = await saveMatch(deps.db, mapped.value.match, mapped.value.participants, players);
+  const inserted = await saveMatch(deps.db, mapped.value.match, participants, players);
   if (!inserted) return { status: "exists" };
 
   const expanded = childDepth <= deps.config.maxDepth;
@@ -249,4 +256,25 @@ export async function handleMatch(
     }
   }
   return { status: "saved", participants: mapped.value.puuids.length, expanded };
+}
+
+/**
+ * Ordem de habilidades dos participantes, lida da timeline. Timeline inexistente (404) não
+ * impede gravar a partida: os participantes ficam sem ordem e o backfill pode tentar de novo.
+ */
+async function fetchSkillOrders(
+  deps: HandlerDeps,
+  input: { region: RegionId; matchId: string },
+): Promise<ReadonlyMap<string, string>> {
+  try {
+    const timeline = await deps.riot.getMatchTimeline({
+      region: input.region,
+      matchId: input.matchId,
+      priority: "ingest",
+    });
+    return skillOrdersFrom(timeline);
+  } catch (error) {
+    if (error instanceof RiotApiError && error.status === 404) return new Map();
+    throw error;
+  }
 }

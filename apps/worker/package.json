@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
     "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "backfill:skill-orders": "node --env-file-if-exists=../../.env --import tsx src/backfill-skill-orders.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

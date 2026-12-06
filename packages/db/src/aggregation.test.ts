@@ -3,9 +3,11 @@ import {
   BUILD_OPTION_LIMITS,
   countBuildOptions,
   countChampionRoles,
+  countSkillOptions,
   listPatches,
   replaceChampionBuildOptions,
   replaceChampionRoleStats,
+  SKILL_OPTION_LIMITS,
 } from "./aggregation";
 import { type MatchInsert, type ParticipantInsert, saveMatch } from "./ingestion";
 import { championBuildOptions, championRoleStats } from "./schema";
@@ -354,6 +356,76 @@ describe("countBuildOptions", () => {
 
     expect(optionsOf(counts, "build")).toEqual([{ ids: [8010, 3053, 3078], games: 5, wins: 5 }]);
     expect(optionsOf(counts, "spells")).toHaveLength(BUILD_OPTION_LIMITS.spells);
+  });
+});
+
+describe("countSkillOptions", () => {
+  // Q no máximo no nível 9, E no 13, W por último.
+  const Q_E_W = "QEWQQRQEQEREEWWRWW";
+  // E no máximo no nível 9, Q no 13 e W com só três pontos no 15.
+  const E_Q_W = "EQWEEREQEQRQQWW";
+
+  function withSkills(
+    matchId: string,
+    puuid: string,
+    skillOrder: string | null,
+    win: boolean,
+    patch = "16.23",
+  ): ParticipantInsert {
+    return { ...participant(matchId, puuid, 103, "MIDDLE", win, patch), skillOrder };
+  }
+
+  const optionsOf = (counts: Awaited<ReturnType<typeof countSkillOptions>>, kind: string) =>
+    counts
+      .filter((count) => count.kind === kind)
+      .map(({ ids, games, wins }) => ({ ids, games, wins }));
+
+  it("conta os primeiros pontos e a ordem de máximo de quem chegou ao nível 13", async () => {
+    const db = await createTestDatabase();
+    await saveMatch(db, matchRow("BR1_1", "16.23"), [
+      withSkills("BR1_1", "p1", Q_E_W, true),
+      withSkills("BR1_1", "p2", Q_E_W.slice(0, 13), false),
+      withSkills("BR1_1", "p3", E_Q_W, true),
+      withSkills("BR1_1", "p4", Q_E_W.slice(0, 12), true),
+      withSkills("BR1_1", "p5", null, true),
+    ]);
+    await saveMatch(db, matchRow("BR1_2", "16.22"), [
+      withSkills("BR1_2", "p6", E_Q_W, true, "16.22"),
+    ]);
+
+    const counts = await countSkillOptions(db, "br1", "16.23");
+
+    expect(counts.every((count) => count.build.length === 0)).toBe(true);
+    expect(counts.every((count) => count.role === "MIDDLE" && count.championId === 103)).toBe(true);
+    expect(optionsOf(counts, "skill_order")).toEqual([
+      { ids: [1, 3, 2, 1, 1, 4, 1, 3, 1, 3, 4, 3, 3], games: 2, wins: 1 },
+      { ids: [3, 1, 2, 3, 3, 4, 3, 1, 3, 1, 4, 1, 1], games: 1, wins: 1 },
+    ]);
+    expect(optionsOf(counts, "skill_max")).toEqual([
+      { ids: [1, 3, 2], games: 2, wins: 1 },
+      { ids: [3, 1, 2], games: 1, wins: 1 },
+    ]);
+  });
+
+  it("guarda os caminhos mais jogados e todas as ordens de máximo", async () => {
+    const db = await createTestDatabase();
+    const orders = [Q_E_W, E_Q_W, "WQEWWRWQWQRQQEE", "QWEQQRQWQWRWWEE"];
+    await saveMatch(
+      db,
+      matchRow("BR1_1", "16.23"),
+      orders.map((order, index) => withSkills("BR1_1", `p${index}`, order, true)),
+    );
+
+    const counts = await countSkillOptions(db, "br1", "16.23");
+
+    expect(optionsOf(counts, "skill_order")).toHaveLength(SKILL_OPTION_LIMITS.skill_order);
+    // Quatro ordens de máximo diferentes, todas guardadas: a soma dá os quatro jogos da amostra.
+    expect(optionsOf(counts, "skill_max").map((option) => option.ids)).toEqual([
+      [1, 2, 3],
+      [1, 3, 2],
+      [2, 1, 3],
+      [3, 1, 2],
+    ]);
   });
 });
 

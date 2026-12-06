@@ -86,17 +86,40 @@ export interface ItemGroups {
   readonly boots: readonly number[];
 }
 
+/** Tipos de opção que vêm da ordem de habilidades, por campeão e posição (sem build). */
+export type SkillOptionKind = Extract<BuildOptionKind, "skill_order" | "skill_max">;
+
 /**
  * Quantas opções ficam, das mais jogadas para as menos: `build` conta por campeão e posição; os
  * outros tipos, dentro de cada build.
  */
-export const BUILD_OPTION_LIMITS: Readonly<Record<BuildOptionKind, number>> = {
+export const BUILD_OPTION_LIMITS: Readonly<
+  Record<Exclude<BuildOptionKind, SkillOptionKind>, number>
+> = {
   build: 8,
   rune_page: 3,
   spells: 2,
   boots: 2,
   item: 6,
 };
+
+/**
+ * Quantas opções de habilidade ficam por campeão e posição, das mais jogadas para as menos. Q, W e
+ * E só têm seis ordens de máximo: guardando todas, a soma delas é a amostra, o denominador da
+ * escolha de cada ordem e de cada caminho.
+ */
+export const SKILL_OPTION_LIMITS: Readonly<Record<SkillOptionKind, number>> = {
+  skill_order: 3,
+  skill_max: 6,
+};
+
+/**
+ * Pontos de habilidade comparados na ordem (`skill_order`). Só entra quem chegou a esse nível, para
+ * que partidas curtas não virem caminhos à parte; o mesmo corte vale para `skill_max`. No nível 13
+ * a primeira habilidade já está no máximo e a segunda está perto: ele mantém metade dos suportes
+ * na amostra, contra 15% no nível 15 (patch 16.23 da br1).
+ */
+export const SKILL_ORDER_POINTS = 13;
 
 /**
  * Linhas por insert. O Postgres aceita até 65.535 parâmetros por consulta; com 8 a 10 colunas por
@@ -226,6 +249,81 @@ export async function countBuildOptions(
     join (values ${limits}) as limits(kind, max_options) on limits.kind = ranked.kind
     where ranked.position <= limits.max_options
     order by ranked.role, ranked.champion_id, ranked.build, ranked.kind, ranked.position`;
+
+  const result = await db.execute(query);
+  return rowsOf<BuildOptionCount>(result);
+}
+
+/**
+ * Conta a ordem de habilidades por (posição, campeão) num (região, patch), numa única consulta:
+ * - `skill_order`: os primeiros SKILL_ORDER_POINTS pontos, como slots (1 Q, 2 W, 3 E, 4 R);
+ * - `skill_max`: Q, W e E pela ordem em que receberam o quinto ponto. A que não chegou ao máximo
+ *   fica depois, pela quantidade de pontos; empate segue a ordem Q, W, E.
+ *
+ * Só entram participantes com a timeline lida e pelo menos SKILL_ORDER_POINTS pontos. As opções
+ * não pertencem a uma build: `build` vem vazio.
+ */
+export async function countSkillOptions(
+  db: Database,
+  region: string,
+  patch: string,
+): Promise<BuildOptionCount[]> {
+  const limits = sql.join(
+    Object.entries(SKILL_OPTION_LIMITS).map(([kind, limit]) => sql`(${kind}::text, ${limit}::int)`),
+    sql`, `,
+  );
+
+  const query = sql`
+    with skills as (
+      select role, champion_id, win, string_to_array(skill_order, null) as points
+      from ${matchParticipants}
+      where region = ${region} and patch = ${patch} and role is not null
+        and char_length(skill_order) >= ${SKILL_ORDER_POINTS}::int
+    ),
+    options as (
+      select role, champion_id, 'skill_order' as kind,
+        array(
+          select position(point in 'QWER')
+          from unnest(points[1:${SKILL_ORDER_POINTS}::int]) with ordinality as step(point, n)
+          order by n
+        ) as ids,
+        win
+      from skills
+      union all
+      select role, champion_id, 'skill_max',
+        array(
+          select slot
+          from unnest(array['Q', 'W', 'E']) with ordinality as skill(letter, slot)
+          order by
+            coalesce(
+              (array_positions(points, letter))[5],
+              100 - cardinality(array_positions(points, letter))
+            ),
+            slot
+        ),
+        win
+      from skills
+    ),
+    counted as (
+      select role, champion_id, kind, ids,
+        count(*)::int as games,
+        sum(case when win then 1 else 0 end)::int as wins
+      from options
+      where 0 <> all(ids)
+      group by role, champion_id, kind, ids
+    ),
+    ranked as (
+      select counted.*, row_number() over (
+        partition by role, champion_id, kind order by games desc, wins desc, ids
+      ) as position
+      from counted
+    )
+    select ranked.role, ranked.champion_id as "championId", '{}'::int[] as build, ranked.kind,
+      ranked.ids, ranked.games, ranked.wins
+    from ranked
+    join (values ${limits}) as limits(kind, max_options) on limits.kind = ranked.kind
+    where ranked.position <= limits.max_options
+    order by ranked.role, ranked.champion_id, ranked.kind, ranked.position`;
 
   const result = await db.execute(query);
   return rowsOf<BuildOptionCount>(result);

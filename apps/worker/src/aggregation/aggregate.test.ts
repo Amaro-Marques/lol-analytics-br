@@ -49,6 +49,7 @@ function participant(
     spells: [4, 14],
     runes: ELECTROCUTE_PAGE,
     items: [3078, 3047, 6333, 0, 0, 0, 3340],
+    skillOrder: "QEWQQRQEQEREEWWRWW",
     win,
   };
 }
@@ -152,6 +153,8 @@ describe("aggregateRegion: builds", () => {
     expect(ahri("build")).toMatchObject({ role: "MIDDLE", build, ids: build, games: 3, wins: 2 });
     expect(ahri("spells")).toMatchObject({ build, ids: [4, 14], games: 3, wins: 2 });
     expect(ahri("boots")).toMatchObject({ build, ids: [3047], games: 3, wins: 2 });
+    expect(ahri("skill_max")).toMatchObject({ build: [], ids: [1, 3, 2], games: 3, wins: 2 });
+    expect(ahri("skill_order")).toMatchObject({ build: [], games: 3, wins: 2 });
     expect(result.patches.every((item) => item.buildOptions !== null)).toBe(true);
   });
 
