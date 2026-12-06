@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { RiotApiError } from "@lol/riot/errors";
 import { isRegionId, REGIONS } from "@lol/shared/regions";
 import { LiveGameLoading, LiveGameView } from "@/components/live-game-view";
+import { linkClass, mainBaseClass, mainClass, pageTitleClass, panelClass } from "@/components/ui";
 import { isLiveGameEnabled, resolveAccount, type ResolvedAccount } from "@/lib/live-game";
 import { decodeRiotIdSegment, parseRiotId } from "@/lib/profile";
 
@@ -45,72 +46,36 @@ export default async function LiveGamePage({ params }: LiveGamePageProps) {
   } catch (error) {
     if (error instanceof RiotApiError && error.status === 404) notFound();
     console.error("Falha ao resolver o Riot ID da partida ao vivo", { region, error });
-    return <LiveGameShellUnavailable />;
+    return (
+      <main id="conteudo" className={mainClass}>
+        <section className={`${panelClass} max-w-2xl p-6`}>
+          <h1 className={pageTitleClass}>Busca indisponível</h1>
+          <p className="mt-3 text-mist">
+            A Riot não respondeu agora. Tente de novo em alguns minutos.
+          </p>
+        </section>
+      </main>
+    );
   }
 
   return (
-    <>
-      <header className="mx-auto w-full max-w-5xl px-6 pt-10 pb-8">
-        <Link
-          href="/"
-          className="font-display text-3xl text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-          translate="no"
-        >
-          LoL Analytics BR
-        </Link>
-        <h1 className="mt-8 font-display text-3xl text-balance text-parchment">
-          {account.riotId.gameName}#{account.riotId.tagLine}
-        </h1>
-        <p className="mt-2 text-mist">
-          {REGIONS[region].label} ·{" "}
-          <Link
-            href={profileHref}
-            className="text-parchment underline underline-offset-4 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-          >
-            Voltar ao perfil
-          </Link>
-        </p>
-      </header>
-
-      <main
-        id="conteudo"
-        className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-12 px-6 pb-16"
-      >
-        <Suspense fallback={<LiveGameLoading />}>
-          <LiveGameView region={region} puuid={account.puuid} profileHref={profileHref} />
-        </Suspense>
-      </main>
-    </>
-  );
-}
-
-function LiveGameShellUnavailable() {
-  return (
-    <>
-      <header className="mx-auto w-full max-w-5xl px-6 pt-10 pb-8">
-        <Link
-          href="/"
-          className="font-display text-3xl text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-          translate="no"
-        >
-          LoL Analytics BR
+    <main id="conteudo" className={`${mainBaseClass} gap-5`}>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div>
+          <p className="text-sm text-mist">Partida ao vivo, {REGIONS[region].label}</p>
+          <h1 className={`${pageTitleClass} mt-1`} translate="no">
+            {account.riotId.gameName}
+            <span className="text-mist">#{account.riotId.tagLine}</span>
+          </h1>
+        </div>
+        <Link href={profileHref} className={linkClass}>
+          Ver perfil
         </Link>
       </header>
-      <main
-        id="conteudo"
-        className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 pb-16"
-      >
-        <h1 className="font-display text-2xl text-balance text-parchment">Busca indisponível</h1>
-        <p className="max-w-xl text-mist">
-          A Riot não respondeu agora. Tente de novo em alguns minutos.
-        </p>
-        <Link
-          href="/"
-          className="w-fit text-parchment underline underline-offset-4 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-        >
-          Voltar à busca
-        </Link>
-      </main>
-    </>
+
+      <Suspense fallback={<LiveGameLoading />}>
+        <LiveGameView region={region} puuid={account.puuid} profileHref={profileHref} />
+      </Suspense>
+    </main>
   );
 }

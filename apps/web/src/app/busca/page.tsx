@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isRegionId, REGIONS } from "@lol/shared/regions";
+import { RiotIdSearch } from "@/components/riot-id-search";
+import { mainClass, pageTitleClass, panelClass } from "@/components/ui";
+import { isLiveGameEnabled } from "@/lib/live-game";
 import { parseRiotIdInput } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
@@ -18,49 +20,34 @@ function single(value: string | string[] | undefined): string {
   return typeof value === "string" ? value : "";
 }
 
-/** Recebe o formulário da home (GET) e leva ao perfil. Sem entrada válida, explica o formato. */
+/**
+ * Recebe os formulários de busca (GET) e leva ao perfil, ou à partida ao vivo quando o formulário
+ * pede (`destino=ao-vivo`). Sem entrada válida, explica o formato.
+ */
 export default async function BuscaPage({ searchParams }: BuscaPageProps) {
   const params = await searchParams;
   const regionInput = single(params.region) || "br1";
   const region = isRegionId(regionInput) && REGIONS[regionInput].enabled ? regionInput : null;
   const riotId = parseRiotIdInput(single(params.riotId));
+  const live = single(params.destino) === "ao-vivo" && isLiveGameEnabled();
 
   if (region !== null && riotId !== null) {
-    redirect(
-      `/invocador/${region}/${encodeURIComponent(riotId.gameName)}/${encodeURIComponent(riotId.tagLine)}`,
-    );
+    const profile = `/invocador/${region}/${encodeURIComponent(riotId.gameName)}/${encodeURIComponent(riotId.tagLine)}`;
+    redirect(live ? `${profile}/ao-vivo` : profile);
   }
 
   return (
-    <>
-      <header className="mx-auto w-full max-w-5xl px-6 pt-10 pb-8">
-        <Link
-          href="/"
-          className="font-display text-3xl text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-          translate="no"
-        >
-          LoL Analytics BR
-        </Link>
-      </header>
-
-      <main
-        id="conteudo"
-        className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 pb-16"
-      >
-        <h1 className="font-display text-2xl text-balance text-parchment">
-          Não foi possível buscar
-        </h1>
-        <p className="max-w-xl text-mist">
-          Escolha uma região na lista e informe o Riot ID completo, no formato Nome#TAG. O nome tem
-          de 3 a 16 caracteres, e a tag, de 3 a 5 letras ou números.
+    <main id="conteudo" className={mainClass}>
+      <div className="max-w-2xl">
+        <h1 className={pageTitleClass}>Riot ID inválido</h1>
+        <p className="mt-3 text-mist">
+          Informe o Riot ID completo, no formato Nome#TAG. O nome tem de 3 a 16 caracteres, e a tag,
+          de 3 a 5 letras ou números.
         </p>
-        <Link
-          href="/"
-          className="w-fit text-parchment underline underline-offset-4 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-        >
-          Voltar à busca
-        </Link>
-      </main>
-    </>
+      </div>
+      <div className={`${panelClass} max-w-2xl p-5 sm:p-6`}>
+        <RiotIdSearch variant="hero" id="busca-erro" destination={live ? "ao-vivo" : "perfil"} />
+      </div>
+    </main>
   );
 }

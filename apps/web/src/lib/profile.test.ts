@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LeagueEntryDto, MatchDto, MatchParticipantDto } from "@lol/riot/schemas";
 import {
   decodeRiotIdSegment,
+  isRemake,
   kdaLabel,
   parseRiotId,
   parseRiotIdInput,
@@ -124,7 +125,16 @@ describe("rankedSoloFrom", () => {
       leaguePoints: 45,
       wins: 60,
       losses: 50,
+      hotStreak: false,
+      veteran: false,
+      freshBlood: false,
     });
+  });
+
+  it("mantém as marcas de sequência, veterano e novo no elo", () => {
+    const ranked = rankedSoloFrom([league({ hotStreak: true, veteran: true, freshBlood: false })]);
+
+    expect(ranked).toMatchObject({ hotStreak: true, veteran: true, freshBlood: false });
   });
 
   it("deixa a divisão vazia em elos apex, mesmo quando a Riot envia uma", () => {
@@ -177,6 +187,14 @@ describe("recentMatchFrom", () => {
     expect(
       kdaLabel(summary?.kills ?? null, summary?.deaths ?? null, summary?.assists ?? null),
     ).toBe("—");
+  });
+});
+
+describe("isRemake", () => {
+  it("partida com menos de cinco minutos é remake", () => {
+    expect(isRemake({ durationSeconds: 90 })).toBe(true);
+    expect(isRemake({ durationSeconds: 299 })).toBe(true);
+    expect(isRemake({ durationSeconds: 300 })).toBe(false);
   });
 });
 

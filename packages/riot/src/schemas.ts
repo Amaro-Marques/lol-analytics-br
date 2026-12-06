@@ -109,6 +109,29 @@ const perksSchema = z.object({
   styles: z.array(perkStyleSchema),
 });
 
+/**
+ * Campos que só a análise da partida ao vivo lê. Um valor ausente ou fora do formato vira
+ * undefined, em vez de rejeitar a partida: a ingestão do worker não depende deles.
+ */
+const optionalInt = z.number().int().optional().catch(undefined);
+const optionalMetric = z.number().optional().catch(undefined);
+
+/**
+ * `challenges` da MATCH-V5: métricas calculadas pela Riot. Nem toda partida traz todas (as de
+ * vantagem na rota faltam para suporte, por exemplo), então todas são opcionais.
+ */
+const challengesSchema = z.object({
+  /** Abates e assistências antes de os monstros da selva nascerem: luta de invasão no nível 1. */
+  takedownsBeforeJungleMinionSpawn: optionalMetric,
+  /** Abates sem ajuda de aliados. */
+  soloKills: optionalMetric,
+  /** Abates e assistências nos primeiros minutos de partida. */
+  takedownsFirstXMinutes: optionalMetric,
+  /** Fração dos abates do time em que o jogador participou (0 a 1). */
+  killParticipation: optionalMetric,
+  visionScorePerMinute: optionalMetric,
+});
+
 const participantRawSchema = z.object({
   puuid: z.string().min(1),
   teamId: z.number().int(),
@@ -133,6 +156,12 @@ const participantRawSchema = z.object({
   item5: z.number().int(),
   item6: z.number().int(),
   perks: perksSchema,
+  totalMinionsKilled: optionalInt,
+  neutralMinionsKilled: optionalInt,
+  visionScore: optionalInt,
+  /** Nível da conta na época da partida. */
+  summonerLevel: optionalInt,
+  challenges: challengesSchema.optional().catch(undefined),
 });
 
 /** Participante com os itens achatados em `items` (a Riot manda `item0`...`item6`). */
@@ -179,11 +208,31 @@ export type MatchDto = z.infer<typeof matchSchema>;
  * `observers.encryptionKey` não está listado de propósito: o Zod descarta, e a chave não sai
  * do servidor.
  */
+/** Runas na partida ao vivo: `perkIds[0]` é a keystone; estilos principal e secundário. */
+const currentGamePerksSchema = z.object({
+  perkIds: z.array(z.number().int()),
+  perkStyle: z.number().int(),
+  perkSubStyle: z.number().int(),
+});
+
 const currentGameParticipantSchema = z.object({
   puuid: z.string().nullish(),
   teamId: z.number().int(),
   championId: z.number().int(),
   bot: z.boolean(),
+  // Os campos abaixo são os que a tela de carregamento do jogo mostra. Fora do formato, viram
+  // undefined e a página mostra a partida sem eles.
+  /** Riot ID no formato "Nome#TAG". */
+  riotId: z.string().nullish().catch(undefined),
+  spell1Id: optionalInt,
+  spell2Id: optionalInt,
+  perks: currentGamePerksSchema.optional().catch(undefined),
+});
+
+const bannedChampionSchema = z.object({
+  championId: z.number().int(),
+  teamId: z.number().int(),
+  pickTurn: z.number().int(),
 });
 
 export const currentGameInfoSchema = z.object({
@@ -191,7 +240,27 @@ export const currentGameInfoSchema = z.object({
   gameMode: z.string(),
   gameType: z.string(),
   gameStartTime: z.number().int(),
+  /** Segundos de partida no momento da consulta. */
+  gameLength: optionalInt,
   gameQueueConfigId: z.number().int().optional(),
   participants: z.array(currentGameParticipantSchema),
+  bannedChampions: z.array(bannedChampionSchema).optional().catch(undefined),
 });
 export type CurrentGameInfoDto = z.infer<typeof currentGameInfoSchema>;
+
+/** CHAMPION-MASTERY-V4: maestria de um campeão (plataforma). */
+export const championMasterySchema = z.object({
+  championId: z.number().int(),
+  championLevel: z.number().int(),
+  championPoints: z.number().int(),
+  lastPlayTime: z.number().int().optional(),
+});
+export type ChampionMasteryDto = z.infer<typeof championMasterySchema>;
+
+/** Lista de maestrias. Uma entrada fora do formato é descartada, como nas entradas de liga. */
+export const championMasteriesSchema = z.array(z.unknown()).transform((items) =>
+  items.flatMap((item) => {
+    const parsed = championMasterySchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  }),
+);

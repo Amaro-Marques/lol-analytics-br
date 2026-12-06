@@ -13,6 +13,13 @@ export const RANKED_FLEX_QUEUE_TYPE = "RANKED_FLEX_SR";
 /** Partidas ranqueadas solo/duo usadas no histórico e nos campeões mais jogados. */
 export const RECENT_MATCH_COUNT = 20;
 
+/** Partida mais curta que isso é remake: não vale PDL e fica fora de placares e médias. */
+export const REMAKE_MAX_SECONDS = 5 * 60;
+
+export function isRemake(match: { readonly durationSeconds: number }): boolean {
+  return match.durationSeconds < REMAKE_MAX_SECONDS;
+}
+
 /**
  * Perfil em cache por dez minutos e por Riot ID. Uma busca nova custa cerca de 24 chamadas à Riot
  * (conta, nível, liga, ids e uma por partida), então o cache evita repetir isso a cada visita.
@@ -31,6 +38,12 @@ export interface RankedSummary {
   readonly leaguePoints: number;
   readonly wins: number;
   readonly losses: number;
+  /** A Riot marca três ou mais vitórias seguidas na fila. */
+  readonly hotStreak: boolean;
+  /** Cem ou mais partidas no mesmo elo. */
+  readonly veteran: boolean;
+  /** Acabou de subir para este elo. */
+  readonly freshBlood: boolean;
 }
 
 export interface RecentMatch {
@@ -60,7 +73,9 @@ export interface Profile {
   readonly region: RegionId;
   readonly riotId: RiotIdParts;
   readonly level: number;
+  readonly profileIconId: number;
   readonly ranked: RankedSummary | null;
+  readonly flex: RankedSummary | null;
   /** Mais recentes primeiro. */
   readonly recent: readonly RecentMatch[];
   readonly topChampions: readonly ChampionUsage[];
@@ -119,6 +134,9 @@ export function rankedFrom(
     leaguePoints: entry.leaguePoints,
     wins: entry.wins,
     losses: entry.losses,
+    hotStreak: entry.hotStreak ?? false,
+    veteran: entry.veteran ?? false,
+    freshBlood: entry.freshBlood ?? false,
   };
 }
 
@@ -228,17 +246,20 @@ async function fetchProfile(region: RegionId, gameName: string, tagLine: string)
     region,
     riotId: { gameName: account.gameName, tagLine: account.tagLine },
     level: summoner.summonerLevel,
+    profileIconId: summoner.profileIconId,
     ranked: rankedSoloFrom(entries),
+    flex: rankedFrom(entries, RANKED_FLEX_QUEUE_TYPE),
     recent,
-    topChampions: topChampionsFrom(recent),
+    topChampions: topChampionsFrom(recent.filter((match) => !isRemake(match))),
     unavailableMatches,
   };
 }
 
 /**
  * Busca o perfil na Riot, com cache de dez minutos por região e Riot ID. Erros não entram no
- * cache, então a próxima visita tenta de novo.
+ * cache, então a próxima visita tenta de novo. A chave tem versão: um perfil guardado no formato
+ * antigo (sem flex e sem ícone) não é lido.
  */
-export const loadProfile = unstable_cache(fetchProfile, ["profile"], {
+export const loadProfile = unstable_cache(fetchProfile, ["profile", "v2"], {
   revalidate: PROFILE_CACHE_SECONDS,
 });

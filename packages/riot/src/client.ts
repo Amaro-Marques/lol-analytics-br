@@ -8,6 +8,7 @@ import { RequestScheduler, type Priority } from "./scheduler";
 import {
   accountSchema,
   apexLeagueSchema,
+  championMasteriesSchema,
   currentGameInfoSchema,
   leagueEntriesByPuuidSchema,
   leagueEntrySchema,
@@ -16,6 +17,7 @@ import {
   summonerSchema,
   type AccountDto,
   type ApexLeagueDto,
+  type ChampionMasteryDto,
   type CurrentGameInfoDto,
   type DIVISIONS,
   type LeagueEntryDto,
@@ -103,6 +105,10 @@ export interface RiotClient {
   getActiveGameByPuuid(
     args: CallOptions & { region: RegionId; puuid: string },
   ): Promise<CurrentGameInfoDto>;
+  /** CHAMPION-MASTERY-V4 por PUUID (plataforma): todos os campeões, com mais pontos primeiro. */
+  getChampionMasteries(
+    args: CallOptions & { region: RegionId; puuid: string },
+  ): Promise<ChampionMasteryDto[]>;
 }
 
 const DEFAULT_MAX_RETRIES = 3;
@@ -292,6 +298,19 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
           priority,
         },
         currentGameInfoSchema,
+      );
+    },
+
+    getChampionMasteries({ region, puuid, priority }) {
+      const path = `/lol/champion-mastery/v4/champion-masteries/by-puuid/${encodeURIComponent(puuid)}`;
+      return call(
+        {
+          url: platformUrl(region, path),
+          region,
+          method: "champion-mastery-v4/by-puuid",
+          priority,
+        },
+        championMasteriesSchema,
       );
     },
   };
