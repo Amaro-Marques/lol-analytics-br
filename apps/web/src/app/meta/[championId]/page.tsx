@@ -6,6 +6,7 @@ import { type BuildHref, ChampionBuilds } from "@/components/champion-build";
 import { RateBar, RoleTabs, TierBadge } from "@/components/meta-ui";
 import { linkClass, mainBaseClass, panelClass, sectionTitleClass } from "@/components/ui";
 import {
+  loadChampionAbilities,
   loadChampionIndex,
   loadItemIndex,
   loadRuneTrees,
@@ -16,6 +17,7 @@ import {
 import { buildsForChampion, latestPatch, statsForPatch } from "@/lib/meta";
 import {
   championBuildsFrom,
+  championSkillsFrom,
   DEFAULT_BUILD_SORT,
   formatPercent,
   parseBuildSort,
@@ -23,8 +25,8 @@ import {
   ROLE_ORDER,
   selectedBuild,
   selectedRole,
-  sortBuilds,
   tierRows,
+  visibleBuilds,
 } from "@/lib/meta-view";
 
 /** Renderiza por requisição; as consultas ao banco têm cache de uma hora em lib/meta.ts. */
@@ -71,10 +73,17 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
   const patch = await latestPatch();
   if (patch === null) notFound();
 
-  const [allRows, buildRows, champions, items, trees, spells] = await Promise.all([
+  // As habilidades dependem do id textual do campeão: encadeadas no índice, sem esperar o resto.
+  const championsPromise = loadChampionIndex(patch);
+  const abilitiesPromise = championsPromise.then((index) => {
+    const champion = index.get(championId);
+    return champion === undefined ? [] : loadChampionAbilities(patch, champion.ddragonId);
+  });
+  const [allRows, buildRows, champions, abilities, items, trees, spells] = await Promise.all([
     statsForPatch(patch),
     buildsForChampion(championId, patch),
-    loadChampionIndex(patch),
+    championsPromise,
+    abilitiesPromise,
     loadItemIndex(patch),
     loadRuneTrees(patch),
     loadSpellIndex(patch),
@@ -106,13 +115,12 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
   const name = info?.name ?? `Campeão ${championId}`;
   const roleLabel = ROLE_LABELS[role] ?? role;
   const sort = parseBuildSort(typeof ordem === "string" ? ordem : undefined);
-  const builds = sortBuilds(
-    championBuildsFrom(
-      buildRows.filter((option) => option.role === role),
-      current.games,
-    ),
+  const roleOptions = buildRows.filter((option) => option.role === role);
+  const { builds, smallSample } = visibleBuilds(
+    championBuildsFrom(roleOptions, current.games),
     sort,
   );
+  const skills = championSkillsFrom(roleOptions);
   const selected = selectedBuild(builds, typeof buildParam === "string" ? buildParam : undefined);
   const hrefFor: BuildHref = ({ sort: nextSort, build }) => {
     const query = new URLSearchParams({ posicao: role.toLowerCase() });
@@ -248,8 +256,12 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
         <ChampionBuilds
           builds={builds}
           selected={selected}
+          smallSample={smallSample}
           sort={sort}
           hrefFor={hrefFor}
+          skills={skills}
+          abilities={abilities}
+          championTags={info?.tags ?? []}
           items={items}
           runes={runes}
           spells={spells}

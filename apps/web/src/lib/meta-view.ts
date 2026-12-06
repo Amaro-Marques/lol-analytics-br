@@ -291,6 +291,68 @@ export function sortBuilds(builds: readonly ChampionBuild[], sort: BuildSort): C
   });
 }
 
+/** Jogos mínimos de uma build para entrar entre as opções da página. */
+/**
+ * Ordem de habilidades de um campeão numa posição, das partidas que chegaram ao nível 13. Não
+ * depende da build: vem das linhas `skill_order` e `skill_max`, que têm `build` vazio.
+ */
+export interface ChampionSkills {
+  /** Partidas na amostra: a soma das ordens de máximo, que o banco guarda todas. */
+  readonly games: number;
+  /** Os primeiros 13 pontos, como slots (1 Q, 2 W, 3 E, 4 R); o caminho mais jogado primeiro. */
+  readonly paths: readonly BuildChoice<readonly number[]>[];
+  /** Q, W e E (slots 1 a 3) na ordem em que chegam ao máximo; a mais jogada primeiro. */
+  readonly maxOrders: readonly BuildChoice<readonly number[]>[];
+}
+
+/** Nível mínimo das partidas na ordem de habilidades: o SKILL_ORDER_POINTS da agregação. */
+export const SKILL_SAMPLE_LEVEL = 13;
+
+/** Monta a ordem de habilidades de uma posição, ou null quando ela ainda não foi calculada. */
+export function championSkillsFrom(options: readonly BuildOptionRow[]): ChampionSkills | null {
+  const games = options
+    .filter((option) => option.kind === "skill_max")
+    .reduce((sum, option) => sum + option.games, 0);
+  if (games === 0) return null;
+
+  const choices = (kind: string) =>
+    options
+      .filter((option) => option.kind === kind)
+      .toSorted((a, b) => b.games - a.games || b.wins - a.wins)
+      .map((option): BuildChoice<readonly number[]> => ({
+        value: option.ids,
+        games: option.games,
+        wins: option.wins,
+        pickRate: option.games / games,
+        winRate: option.games > 0 ? option.wins / option.games : 0,
+      }));
+  return { games, paths: choices("skill_order"), maxOrders: choices("skill_max") };
+}
+
+export const BUILD_MIN_GAMES = 50;
+
+/** Quantas builds a página oferece. */
+export const MAX_VISIBLE_BUILDS = 3;
+
+export interface VisibleBuilds {
+  readonly builds: readonly ChampionBuild[];
+  /** Nenhuma build tem o mínimo de jogos: a lista traz só a mais jogada. */
+  readonly smallSample: boolean;
+}
+
+/**
+ * As builds que a página oferece: até MAX_VISIBLE_BUILDS com pelo menos BUILD_MIN_GAMES jogos, na
+ * ordem pedida. Sem nenhuma com o mínimo, fica só a mais jogada, marcada como amostra pequena.
+ */
+export function visibleBuilds(builds: readonly ChampionBuild[], sort: BuildSort): VisibleBuilds {
+  const eligible = builds.filter((build) => build.games >= BUILD_MIN_GAMES);
+  if (eligible.length === 0) {
+    const [mostPlayed] = sortBuilds(builds, "jogada");
+    return { builds: mostPlayed === undefined ? [] : [mostPlayed], smallSample: true };
+  }
+  return { builds: sortBuilds(eligible, sort).slice(0, MAX_VISIBLE_BUILDS), smallSample: false };
+}
+
 /** A build pedida na URL, se existir, ou a primeira da lista. */
 export function selectedBuild(
   builds: readonly ChampionBuild[],

@@ -9,6 +9,8 @@ const REVALIDATE_SECONDS = 24 * 60 * 60;
 const LOCALE = "pt_BR";
 
 export interface ChampionInfo {
+  /** Id textual do Data Dragon ("Kaisa"), usado nos arquivos do campeão. */
+  readonly ddragonId: string;
   readonly name: string;
   readonly title: string;
   /** URL do ícone quadrado do campeão. */
@@ -43,6 +45,18 @@ interface ChampionJson {
   >;
 }
 
+interface ChampionDetailJson {
+  readonly data: Record<
+    string,
+    {
+      readonly spells: readonly {
+        readonly name: string;
+        readonly image: { readonly full: string };
+      }[];
+    }
+  >;
+}
+
 interface SummonerJson {
   readonly data: Record<
     string,
@@ -67,13 +81,49 @@ interface ItemJson {
       readonly name: string;
       readonly plaintext?: string;
       readonly image: { readonly full: string };
+      readonly tags?: readonly string[];
+      readonly stats?: Readonly<Record<string, number>>;
     }
   >;
 }
 
-/** Item: nome, descrição curta e ícone. */
+/** O que o item dá, lido dos atributos e das tags do Data Dragon. Serve para dizer o tipo da build. */
+export interface ItemTraits {
+  readonly physical: boolean;
+  readonly magic: boolean;
+  readonly health: boolean;
+  readonly armor: boolean;
+  readonly magicResist: boolean;
+  readonly crit: boolean;
+  readonly attackSpeed: boolean;
+  /** Penetração de armadura (letalidade). */
+  readonly lethality: boolean;
+  readonly manaRegen: boolean;
+}
+
+/** Item: nome, descrição curta, ícone e o que ele dá. */
 export interface ItemInfo extends IconInfo {
   readonly description: string;
+  readonly traits: ItemTraits;
+}
+
+/** Traços de um item a partir de `stats` e `tags` do item.json. */
+export function itemTraitsFrom(
+  stats: Readonly<Record<string, number>> = {},
+  tags: readonly string[] = [],
+): ItemTraits {
+  const has = (key: string) => (stats[key] ?? 0) > 0;
+  return {
+    physical: has("FlatPhysicalDamageMod"),
+    magic: has("FlatMagicDamageMod"),
+    health: has("FlatHPPoolMod"),
+    armor: has("FlatArmorMod"),
+    magicResist: has("FlatSpellBlockMod"),
+    crit: has("FlatCritChanceMod") || tags.includes("CriticalStrike"),
+    attackSpeed: has("PercentAttackSpeedMod"),
+    lethality: tags.includes("ArmorPenetration"),
+    manaRegen: tags.includes("ManaRegen"),
+  };
 }
 
 async function versionFor(patch: string): Promise<string | undefined> {
@@ -96,6 +146,7 @@ export async function loadChampionIndex(patch: string): Promise<Map<number, Cham
     const index = new Map<number, ChampionInfo>();
     for (const champion of Object.values(champions.data)) {
       index.set(Number(champion.key), {
+        ddragonId: champion.id,
         name: champion.name,
         title: champion.title,
         icon: `${DDRAGON}/cdn/${version}/img/champion/${champion.image.full}`,
@@ -231,6 +282,48 @@ export function shardIconUrl(id: number): string | undefined {
   return file === undefined ? undefined : `${DDRAGON}/cdn/img/perk-images/StatMods/${file}`;
 }
 
+export const ABILITY_KEYS = ["Q", "W", "E", "R"] as const;
+export type AbilityKey = (typeof ABILITY_KEYS)[number];
+
+/** Habilidade do campeão: tecla, nome e ícone. */
+export interface AbilityInfo extends IconInfo {
+  readonly key: AbilityKey;
+}
+
+/**
+ * Q, W, E e R do campeão na versão do patch, nessa ordem, pelo id do Data Dragon ("Kaisa"). Se o
+ * Data Dragon estiver fora, devolve uma lista vazia e a página mostra só as teclas.
+ */
+export async function loadChampionAbilities(
+  patch: string,
+  ddragonId: string,
+): Promise<AbilityInfo[]> {
+  try {
+    const version = await versionFor(patch);
+    if (version === undefined) return [];
+
+    const detail = await fetchJson<ChampionDetailJson>(
+      `${DDRAGON}/cdn/${version}/data/${LOCALE}/champion/${encodeURIComponent(ddragonId)}.json`,
+    );
+    const spells = detail.data[ddragonId]?.spells ?? [];
+    return ABILITY_KEYS.flatMap((key, index) => {
+      const spell = spells[index];
+      return spell === undefined
+        ? []
+        : [
+            {
+              key,
+              name: spell.name,
+              icon: `${DDRAGON}/cdn/${version}/img/spell/${spell.image.full}`,
+            },
+          ];
+    });
+  } catch (error) {
+    console.warn("Data Dragon indisponível; habilidades sem ícone.", error);
+    return [];
+  }
+}
+
 /** Itens da versão do patch, por id numérico (3078 é Força da Trindade). */
 export async function loadItemIndex(patch: string): Promise<Map<number, ItemInfo>> {
   try {
@@ -244,6 +337,7 @@ export async function loadItemIndex(patch: string): Promise<Map<number, ItemInfo
         name: item.name,
         description: item.plaintext ?? "",
         icon: `${DDRAGON}/cdn/${version}/img/item/${item.image.full}`,
+        traits: itemTraitsFrom(item.stats, item.tags),
       });
     }
     return index;

@@ -1,18 +1,23 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { IconInfo, ItemInfo, RuneTree } from "@/lib/ddragon";
+import type { AbilityInfo, IconInfo, ItemInfo, RuneTree } from "@/lib/ddragon";
 import {
+  BUILD_MIN_GAMES,
   BUILD_SORTS,
   type BuildChoice,
   type BuildSort,
   type ChampionBuild,
+  type ChampionSkills,
   formatPercent,
+  MAX_VISIBLE_BUILDS,
   metaWinRateTone,
 } from "@/lib/meta-view";
+import { type BuildArchetype, buildArchetype } from "@/lib/build-archetype";
 import { LinkPending } from "./link-pending";
 import { RateBar } from "./meta-ui";
 import { RuneSheet } from "./rune-sheet";
+import { SkillOrder } from "./skill-order";
 import { TONE_TEXT } from "./status-style";
 import { focusRing, panelClass, sectionTitleClass } from "./ui";
 
@@ -21,76 +26,115 @@ interface Indexes {
   readonly runes: ReadonlyMap<number, IconInfo>;
   readonly spells: ReadonlyMap<number, IconInfo>;
   readonly trees: readonly RuneTree[];
+  /** Classes do campeão no Data Dragon, para o tipo da build (atirador não vira bruiser). */
+  readonly championTags: readonly string[];
+}
+
+/** Tipo da build pela runa e pelos dois itens; null sem dados dos itens. */
+function archetypeOf(
+  build: ChampionBuild,
+  items: ReadonlyMap<number, ItemInfo>,
+  championTags: readonly string[],
+): BuildArchetype | null {
+  return buildArchetype(
+    build.keystone,
+    build.items.map((id) => items.get(id)?.traits),
+    championTags,
+  );
+}
+
+/** Ordem de habilidades da posição, que aparece junto de qualquer build. */
+interface Skills {
+  readonly skills: ChampionSkills | null;
+  readonly abilities: readonly AbilityInfo[];
 }
 
 /** Monta o link da página com a ordem e a build escolhidas. */
 export type BuildHref = (params: { readonly sort: BuildSort; readonly build?: string }) => string;
 
 /**
- * Builds de um campeão numa posição: a lista à esquerda (mais fortes ou mais jogadas) e, ao lado,
- * a build escolhida com a página de runas aberta, feitiços, botas e outros itens. A escolha fica
- * na URL, então cada build tem link próprio e funciona sem JavaScript.
+ * Builds de um campeão numa posição: até três builds com amostra suficiente, lado a lado, e abaixo
+ * a escolhida com a página de runas aberta, feitiços, botas e outros itens. A escolha fica na URL,
+ * então cada build tem link próprio e funciona sem JavaScript.
  */
 export function ChampionBuilds({
   builds,
   selected,
+  smallSample,
   sort,
   hrefFor,
+  skills,
+  abilities,
   ...indexes
 }: {
   readonly builds: readonly ChampionBuild[];
   readonly selected: ChampionBuild;
+  /** Nenhuma build chegou ao mínimo de jogos: a lista traz só a mais jogada. */
+  readonly smallSample: boolean;
   readonly sort: BuildSort;
   readonly hrefFor: BuildHref;
-} & Indexes) {
+} & Indexes &
+  Skills) {
+  const choosable = builds.length > 1;
   return (
-    <section
-      aria-labelledby="builds-titulo"
-      className={`${panelClass} grid overflow-hidden lg:grid-cols-[19rem_minmax(0,1fr)]`}
-    >
-      <div className="flex min-w-0 flex-col gap-3 border-b border-line bg-ink/30 p-4 lg:border-r lg:border-b-0">
-        <h2 id="builds-titulo" className={`${sectionTitleClass} text-lg`}>
-          Builds
-        </h2>
-        <nav aria-label="Ordem das builds">
-          <ul className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-ink/40 p-1">
-            {BUILD_SORTS.map((option) => {
-              const active = option.value === sort;
-              return (
-                <li key={option.value}>
-                  <Link
-                    href={hrefFor({ sort: option.value, build: selected.key })}
-                    scroll={false}
-                    aria-current={active ? "true" : undefined}
-                    className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-semibold ${
-                      active ? "bg-raised text-parchment" : "text-mist hover:text-parchment"
-                    } ${focusRing}`}
-                  >
-                    {option.label}
-                    <LinkPending />
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-        {/* No celular, uma faixa rolável: a build escolhida fica logo acima do detalhe. */}
-        <ol className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:thin] lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0">
-          {builds.map((build) => (
-            <BuildRow
-              key={build.key}
-              build={build}
-              active={build.key === selected.key}
-              href={hrefFor({ sort, build: build.key })}
-              {...indexes}
-            />
-          ))}
-        </ol>
-        <p className="text-xs text-mist">
-          Cada build é a runa principal com dois itens completos que terminaram a partida juntos.
-        </p>
+    <section aria-labelledby="builds-titulo" className={`${panelClass} overflow-hidden`}>
+      <div className="flex flex-col gap-4 border-b border-line bg-ink/30 p-4 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="builds-titulo" className={`${sectionTitleClass} text-lg`}>
+              Builds
+            </h2>
+            <p className="mt-1 text-xs text-mist">
+              Runa principal com dois itens completos que terminaram a partida juntos, em até{" "}
+              {MAX_VISIBLE_BUILDS} opções com {BUILD_MIN_GAMES} jogos ou mais.
+            </p>
+          </div>
+          {choosable ? (
+            <nav aria-label="Ordem das builds">
+              <ul className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-ink/40 p-1">
+                {BUILD_SORTS.map((option) => {
+                  const active = option.value === sort;
+                  return (
+                    <li key={option.value}>
+                      <Link
+                        href={hrefFor({ sort: option.value, build: selected.key })}
+                        scroll={false}
+                        aria-current={active ? "true" : undefined}
+                        className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold whitespace-nowrap ${
+                          active ? "bg-raised text-parchment" : "text-mist hover:text-parchment"
+                        } ${focusRing}`}
+                      >
+                        {option.label}
+                        <LinkPending />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          ) : null}
+        </div>
+        {smallSample ? (
+          <p className="rounded-lg border border-dashed border-line px-3 py-2 text-sm text-mist">
+            Nenhuma build chegou a {BUILD_MIN_GAMES} jogos neste patch. Abaixo está a mais jogada,
+            com {gamesLabel(selected.games)}: os números ainda podem mudar bastante.
+          </p>
+        ) : null}
+        {choosable ? (
+          <ol className="grid gap-2 sm:grid-cols-3">
+            {builds.map((build) => (
+              <BuildRow
+                key={build.key}
+                build={build}
+                active={build.key === selected.key}
+                href={hrefFor({ sort, build: build.key })}
+                {...indexes}
+              />
+            ))}
+          </ol>
+        ) : null}
       </div>
-      <BuildDetail build={selected} {...indexes} />
+      <BuildDetail build={selected} skills={skills} abilities={abilities} {...indexes} />
     </section>
   );
 }
@@ -101,27 +145,35 @@ function BuildRow({
   href,
   items,
   runes,
+  championTags,
 }: { readonly build: ChampionBuild; readonly active: boolean; readonly href: string } & Indexes) {
   const tone = metaWinRateTone(build.winRate, build.games);
+  const archetype = archetypeOf(build, items, championTags);
   const [first, second] = build.items;
   return (
-    <li className="w-52 shrink-0 lg:w-auto">
+    <li>
       <Link
         href={href}
         scroll={false}
         aria-current={active ? "true" : undefined}
-        className={`flex items-center gap-3 rounded-lg border px-2.5 py-2 ${
+        className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 ${
           active
-            ? "border-gold/50 bg-raised shadow-[inset_3px_0_0_var(--color-gold)]"
-            : "border-line lg:border-transparent hover:bg-raised/60"
+            ? "border-gold/60 bg-raised shadow-[inset_0_-3px_0_var(--color-gold)]"
+            : "border-line hover:bg-raised/60"
         } ${focusRing}`}
       >
-        <span className="flex shrink-0 gap-1">
-          <GameIcon info={runes.get(build.keystone)} size={30} round />
-          <GameIcon info={first === undefined ? undefined : items.get(first)} size={30} />
-          <GameIcon info={second === undefined ? undefined : items.get(second)} size={30} />
+        <span className="flex min-w-0 flex-col gap-1.5">
+          <span className="flex shrink-0 gap-1">
+            <GameIcon info={runes.get(build.keystone)} size={32} round />
+            <GameIcon info={first === undefined ? undefined : items.get(first)} size={32} />
+            <GameIcon info={second === undefined ? undefined : items.get(second)} size={32} />
+          </span>
+          {archetype ? <ArchetypeTag archetype={archetype} hidden /> : null}
         </span>
-        <span className="sr-only">{buildName(build, runes, items)}: </span>
+        <span className="sr-only">
+          {buildName(build, runes, items)}
+          {archetype ? `, build ${archetype.label}` : ""}:{" "}
+        </span>
         <span className="ml-auto flex flex-col items-end leading-tight tabular-nums">
           <span className={`text-sm font-semibold ${TONE_TEXT[tone]}`}>
             {formatPercent(build.winRate)}
@@ -137,12 +189,16 @@ function BuildRow({
 
 function BuildDetail({
   build,
+  skills,
+  abilities,
   items,
   runes,
   spells,
   trees,
-}: { readonly build: ChampionBuild } & Indexes) {
+  championTags,
+}: { readonly build: ChampionBuild } & Indexes & Skills) {
   const page = build.runePages[0];
+  const archetype = archetypeOf(build, items, championTags);
   const itemName = (id: number) => items.get(id)?.name ?? `Item ${id}`;
   return (
     <div className="flex min-w-0 flex-col gap-6 p-4 sm:p-6">
@@ -158,6 +214,12 @@ function BuildDetail({
             {runes.get(build.keystone)?.name ?? `Runa ${build.keystone}`}
           </h3>
           <p className="text-sm text-mist">{build.items.map(itemName).join(" e ")}</p>
+          {archetype ? (
+            <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-mist">
+              <ArchetypeTag archetype={archetype} />
+              pelos itens: {archetype.reason}
+            </p>
+          ) : null}
         </div>
         <dl className="flex gap-6 sm:ml-auto">
           <div>
@@ -179,27 +241,30 @@ function BuildDetail({
         </dl>
       </header>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
-        <section aria-labelledby="runas-titulo">
-          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-            <h3 id="runas-titulo" className="font-display text-lg font-semibold text-parchment">
-              Runas
-            </h3>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
+        <div className="flex min-w-0 flex-col gap-8">
+          <section aria-labelledby="runas-titulo" className="min-w-0">
+            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+              <h3 id="runas-titulo" className="font-display text-lg font-semibold text-parchment">
+                Runas
+              </h3>
+              {page ? (
+                <p className="text-xs text-mist">
+                  Usada em {formatPercent(page.pickRate)} dos jogos da build,{" "}
+                  {formatPercent(page.winRate)} de vitórias
+                </p>
+              ) : null}
+            </div>
             {page ? (
-              <p className="text-xs text-mist">
-                Usada em {formatPercent(page.pickRate)} dos jogos da build,{" "}
-                {formatPercent(page.winRate)} de vitórias
-              </p>
-            ) : null}
-          </div>
-          {page ? (
-            <RuneSheet page={page.value} trees={trees} runes={runes} />
-          ) : (
-            <p className="text-sm text-mist">Sem página de runas registrada nesta build.</p>
-          )}
-        </section>
+              <RuneSheet page={page.value} trees={trees} runes={runes} />
+            ) : (
+              <p className="text-sm text-mist">Sem página de runas registrada nesta build.</p>
+            )}
+          </section>
+          <SkillOrder skills={skills} abilities={abilities} />
+        </div>
 
-        <div className="grid content-start gap-5 sm:grid-cols-3 xl:grid-cols-1 xl:border-l xl:border-line xl:pl-6">
+        <div className="grid content-start gap-5 sm:grid-cols-3 lg:grid-cols-1 lg:border-l lg:border-line lg:pl-6">
           <OptionGroup title="Feitiços" choices={build.spells}>
             {(ids) => ({
               icons: ids.map((id) => spells.get(id)),
@@ -265,6 +330,25 @@ function OptionGroup<T>({
         </ul>
       )}
     </div>
+  );
+}
+
+/** Etiqueta do tipo da build. `hidden` quando o texto já vai para o leitor de tela por outro lugar. */
+function ArchetypeTag({
+  archetype,
+  hidden = false,
+}: {
+  readonly archetype: BuildArchetype;
+  readonly hidden?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden={hidden ? "true" : undefined}
+      title={`Pelos itens: ${archetype.reason}`}
+      className="w-fit rounded border border-gold/30 bg-gold/10 px-1.5 py-px text-[0.6875rem] leading-snug font-semibold text-gold-soft"
+    >
+      {archetype.label}
+    </span>
   );
 }
 

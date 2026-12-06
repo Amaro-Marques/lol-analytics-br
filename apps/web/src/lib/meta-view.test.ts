@@ -3,6 +3,7 @@ import {
   type BuildOptionRow,
   type ChampionBuild,
   championBuildsFrom,
+  championSkillsFrom,
   formatWilson,
   groupByRole,
   metaWinRateTone,
@@ -14,6 +15,7 @@ import {
   selectedRole,
   shardRowOptions,
   sortBuilds,
+  visibleBuilds,
   type StatRow,
   tierRows,
 } from "./meta-view";
@@ -210,6 +212,43 @@ describe("championBuildsFrom", () => {
   });
 });
 
+describe("championSkillsFrom", () => {
+  const option = (kind: string, ids: number[], games: number, wins: number): BuildOptionRow => ({
+    role: "MIDDLE",
+    build: [],
+    kind,
+    ids,
+    games,
+    wins,
+  });
+  const PATH = [1, 3, 2, 1, 1, 4, 1, 3, 1, 3, 4, 3, 3];
+
+  it("calcula a escolha sobre a soma das ordens de máximo", () => {
+    const skills = championSkillsFrom([
+      option("skill_max", [1, 2, 3], 10, 6),
+      option("skill_max", [1, 3, 2], 30, 15),
+      option("skill_order", PATH, 12, 9),
+      option("build", [8010, 3078, 6333], 40, 22),
+    ]);
+
+    expect(skills?.games).toBe(40);
+    expect(skills?.maxOrders.map((choice) => choice.value)).toEqual([
+      [1, 3, 2],
+      [1, 2, 3],
+    ]);
+    expect(skills?.maxOrders[0]).toMatchObject({ pickRate: 0.75, winRate: 0.5 });
+    expect(skills?.paths[0]).toMatchObject({ value: PATH, pickRate: 0.3, winRate: 0.75 });
+  });
+
+  it("devolve null sem ordem de habilidades calculada", () => {
+    expect(championSkillsFrom([option("build", [8010, 3078, 6333], 40, 22)])).toBeNull();
+  });
+
+  it("não vira build", () => {
+    expect(championBuildsFrom([option("skill_max", [1, 2, 3], 10, 6)], 100)).toEqual([]);
+  });
+});
+
 describe("sortBuilds e selectedBuild", () => {
   const build = (key: string, games: number, wins: number) =>
     championBuildsFrom(
@@ -257,6 +296,50 @@ describe("sortBuilds e selectedBuild", () => {
     expect(parseBuildSort("jogada")).toBe("jogada");
     expect(parseBuildSort("qualquer")).toBe("forte");
     expect(parseBuildSort(undefined)).toBe("forte");
+  });
+});
+
+describe("visibleBuilds", () => {
+  const build = (key: string, games: number) =>
+    championBuildsFrom(
+      [
+        {
+          role: "TOP",
+          build: key.split("-").map(Number),
+          kind: "build",
+          ids: key.split("-").map(Number),
+          games,
+          wins: Math.round(games / 2),
+        },
+      ],
+      1000,
+    )[0] as ChampionBuild;
+
+  it("oferece até 3 builds com o mínimo de jogos", () => {
+    const result = visibleBuilds(
+      [
+        build("1-2-3", 200),
+        build("1-2-4", 120),
+        build("1-2-5", 80),
+        build("1-2-6", 60),
+        build("1-2-7", 49),
+      ],
+      "jogada",
+    );
+
+    expect(result.smallSample).toBe(false);
+    expect(result.builds.map((item) => item.games)).toEqual([200, 120, 80]);
+  });
+
+  it("sem build com o mínimo, mostra só a mais jogada como amostra pequena", () => {
+    const result = visibleBuilds([build("1-2-3", 30), build("1-2-4", 45)], "forte");
+
+    expect(result.smallSample).toBe(true);
+    expect(result.builds.map((item) => item.games)).toEqual([45]);
+  });
+
+  it("sem builds, não mostra nada", () => {
+    expect(visibleBuilds([], "forte")).toEqual({ builds: [], smallSample: true });
   });
 });
 
