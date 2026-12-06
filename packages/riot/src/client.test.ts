@@ -74,6 +74,78 @@ describe("createRiotClient", () => {
     );
   });
 
+  it("ACCOUNT-V1 por PUUID usa o cluster regional", async () => {
+    const fetchMock = scriptedFetch(json({ puuid: "p", gameName: "Foo", tagLine: "BR1" }));
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    const account = await client.getAccountByPuuid({ region: "br1", puuid: "p", priority: "user" });
+
+    expect(account.gameName).toBe("Foo");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://americas.api.riotgames.com/riot/account/v1/accounts/by-puuid/p",
+      expect.anything(),
+    );
+  });
+
+  it("SPECTATOR-V5 usa o host da plataforma e o 404 (fora de partida) não é repetido", async () => {
+    const fetchMock = scriptedFetch(status(404));
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    await expect(
+      client.getActiveGameByPuuid({ region: "br1", puuid: "puuid-1", priority: "user" }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://br1.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/puuid-1",
+      expect.anything(),
+    );
+  });
+
+  it("SPECTATOR-V5 lê a partida e não expõe a chave de observador", async () => {
+    const fetchMock = scriptedFetch(
+      json({
+        gameId: 1,
+        gameMode: "CLASSIC",
+        gameType: "MATCHED_GAME",
+        gameStartTime: 1_000,
+        observers: { encryptionKey: "segredo-do-observador" },
+        participants: [{ puuid: "p1", teamId: 100, championId: 266, bot: false, spell1Id: 4 }],
+      }),
+    );
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    const game = await client.getActiveGameByPuuid({
+      region: "br1",
+      puuid: "puuid-1",
+      priority: "user",
+    });
+
+    expect(game.participants).toEqual([{ puuid: "p1", teamId: 100, championId: 266, bot: false }]);
+    expect(JSON.stringify(game)).not.toContain("segredo-do-observador");
+  });
+
+  it("LEAGUE-V4 por PUUID descarta entrada com elo desconhecido e mantém a solo/duo", async () => {
+    const fetchMock = scriptedFetch(
+      json([
+        {
+          queueType: "RANKED_SOLO_5x5",
+          tier: "PLATINUM",
+          rank: "II",
+          leaguePoints: 78,
+          wins: 1,
+          losses: 2,
+        },
+        { queueType: "RANKED_NOVA", tier: "NOVO_ELO", leaguePoints: 0, wins: 0, losses: 0 },
+      ]),
+    );
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    const entries = await client.getLeagueEntriesByPuuid(SUMMONER_ARGS);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.queueType).toBe("RANKED_SOLO_5x5");
+  });
+
   it("resposta fora do schema vira RiotResponseError e não é repetida", async () => {
     const fetchMock = scriptedFetch(json({ puuid: "" }));
     const client = createRiotClient({ apiKey: "k", fetch: fetchMock });

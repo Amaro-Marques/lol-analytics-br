@@ -46,6 +46,18 @@ export const leagueEntrySchema = z.object({
 });
 export type LeagueEntryDto = z.infer<typeof leagueEntrySchema>;
 
+/**
+ * Entradas de liga de um jogador (`entries/by-puuid`). Uma entrada que não casa com o schema (um
+ * elo novo, por exemplo) é descartada, em vez de derrubar a resposta inteira. Perfil e partida
+ * ao vivo só usam a solo/duo, então perder uma entrada de outra fila não afeta a exibição.
+ */
+export const leagueEntriesByPuuidSchema = z.array(z.unknown()).transform((items) =>
+  items.flatMap((item) => {
+    const parsed = leagueEntrySchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  }),
+);
+
 /** LEAGUE-V4: lista de Master, Grandmaster e Challenger (`*leagues/by-queue/{queue}`). */
 export const apexLeagueSchema = z.object({
   // A resposta real de masterleagues (validada em 2026-12-05) não traz leagueId no topo.
@@ -161,3 +173,25 @@ export const matchSchema = z.object({
   }),
 });
 export type MatchDto = z.infer<typeof matchSchema>;
+
+/**
+ * SPECTATOR-V5: partida em andamento (plataforma). Só os campos que a página usa. O bloco
+ * `observers.encryptionKey` não está listado de propósito: o Zod descarta, e a chave não sai
+ * do servidor.
+ */
+const currentGameParticipantSchema = z.object({
+  puuid: z.string().nullish(),
+  teamId: z.number().int(),
+  championId: z.number().int(),
+  bot: z.boolean(),
+});
+
+export const currentGameInfoSchema = z.object({
+  gameId: z.number().int(),
+  gameMode: z.string(),
+  gameType: z.string(),
+  gameStartTime: z.number().int(),
+  gameQueueConfigId: z.number().int().optional(),
+  participants: z.array(currentGameParticipantSchema),
+});
+export type CurrentGameInfoDto = z.infer<typeof currentGameInfoSchema>;
