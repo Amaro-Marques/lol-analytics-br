@@ -72,7 +72,7 @@ async function queryStatsForChampion(
   return records.map(toStatRow);
 }
 
-/** Opções de build de um campeão, em todas as posições, no patch e na região. */
+/** Builds de um campeão e as opções de cada uma, em todas as posições, no patch e na região. */
 async function queryBuildsForChampion(
   championId: number,
   patch: string,
@@ -81,6 +81,7 @@ async function queryBuildsForChampion(
   const records = await getDb()
     .select({
       role: championBuildOptions.role,
+      build: championBuildOptions.build,
       kind: championBuildOptions.kind,
       ids: championBuildOptions.ids,
       games: championBuildOptions.games,

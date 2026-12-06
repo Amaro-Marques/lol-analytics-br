@@ -2,24 +2,28 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChampionBuild } from "@/components/champion-build";
+import { type BuildHref, ChampionBuilds } from "@/components/champion-build";
 import { RateBar, RoleTabs, TierBadge } from "@/components/meta-ui";
 import { linkClass, mainBaseClass, panelClass, sectionTitleClass } from "@/components/ui";
 import {
   loadChampionIndex,
   loadItemIndex,
-  loadRuneIndex,
+  loadRuneTrees,
   loadSpellIndex,
+  runeIndexFrom,
   type ChampionInfo,
 } from "@/lib/ddragon";
 import { buildsForChampion, latestPatch, statsForPatch } from "@/lib/meta";
 import {
+  championBuildsFrom,
+  DEFAULT_BUILD_SORT,
   formatPercent,
-  isEmptyBuild,
+  parseBuildSort,
   ROLE_LABELS,
   ROLE_ORDER,
-  roleBuildFrom,
+  selectedBuild,
   selectedRole,
+  sortBuilds,
   tierRows,
 } from "@/lib/meta-view";
 
@@ -28,7 +32,11 @@ export const dynamic = "force-dynamic";
 
 interface ChampionPageProps {
   readonly params: Promise<{ readonly championId: string }>;
-  readonly searchParams: Promise<{ posicao?: string | string[] }>;
+  readonly searchParams: Promise<{
+    posicao?: string | string[];
+    build?: string | string[];
+    ordem?: string | string[];
+  }>;
 }
 
 /** Aceita só inteiros positivos com até seis dígitos; qualquer outra coisa vira 404. */
@@ -53,21 +61,25 @@ export async function generateMetadata({ params }: ChampionPageProps): Promise<M
 }
 
 export default async function ChampionPage({ params, searchParams }: ChampionPageProps) {
-  const [{ championId: raw }, { posicao }] = await Promise.all([params, searchParams]);
+  const [{ championId: raw }, { posicao, build: buildParam, ordem }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const championId = parseChampionId(raw);
   if (championId === null) notFound();
 
   const patch = await latestPatch();
   if (patch === null) notFound();
 
-  const [allRows, buildRows, champions, items, runes, spells] = await Promise.all([
+  const [allRows, buildRows, champions, items, trees, spells] = await Promise.all([
     statsForPatch(patch),
     buildsForChampion(championId, patch),
     loadChampionIndex(patch),
     loadItemIndex(patch),
-    loadRuneIndex(patch),
+    loadRuneTrees(patch),
     loadSpellIndex(patch),
   ]);
+  const runes = runeIndexFrom(trees);
 
   // Posições do campeão, na ordem do jogo. A aba aberta é a pedida na URL ou a mais jogada.
   const roleOrder: readonly string[] = ROLE_ORDER;
@@ -93,10 +105,21 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
   const info: ChampionInfo | undefined = champions.get(championId);
   const name = info?.name ?? `Campeão ${championId}`;
   const roleLabel = ROLE_LABELS[role] ?? role;
-  const build = roleBuildFrom(
-    buildRows.filter((option) => option.role === role),
-    current.games,
+  const sort = parseBuildSort(typeof ordem === "string" ? ordem : undefined);
+  const builds = sortBuilds(
+    championBuildsFrom(
+      buildRows.filter((option) => option.role === role),
+      current.games,
+    ),
+    sort,
   );
+  const selected = selectedBuild(builds, typeof buildParam === "string" ? buildParam : undefined);
+  const hrefFor: BuildHref = ({ sort: nextSort, build }) => {
+    const query = new URLSearchParams({ posicao: role.toLowerCase() });
+    if (nextSort !== DEFAULT_BUILD_SORT) query.set("ordem", nextSort);
+    if (build !== undefined) query.set("build", build);
+    return `/meta/${championId}?${query.toString()}`;
+  };
 
   return (
     <main id="conteudo" className={`${mainBaseClass} gap-6`}>
@@ -208,7 +231,7 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
         </dl>
       </section>
 
-      {isEmptyBuild(build) ? (
+      {selected === undefined ? (
         <section
           aria-labelledby="sem-build"
           className="rounded-xl border border-dashed border-line p-6"
@@ -222,7 +245,16 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
           </p>
         </section>
       ) : (
-        <ChampionBuild build={build} items={items} runes={runes} spells={spells} />
+        <ChampionBuilds
+          builds={builds}
+          selected={selected}
+          sort={sort}
+          hrefFor={hrefFor}
+          items={items}
+          runes={runes}
+          spells={spells}
+          trees={trees}
+        />
       )}
     </main>
   );

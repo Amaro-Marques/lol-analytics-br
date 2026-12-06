@@ -2,6 +2,7 @@
  * Funções puras da tela de meta: ordenação, agrupamento e formatação. Não importam o banco,
  * então podem ser testadas sem conexão.
  */
+import { wilsonLowerBound } from "@lol/shared/stats";
 
 /** Linha de estatística de um campeão numa posição, já convertida para número. */
 export interface StatRow {
@@ -133,6 +134,8 @@ export function metaWinRateTone(winRate: number, games: number): MetaTone {
 /** Opção de build lida do banco. `ids` segue o formato do tipo (ver o schema do banco). */
 export interface BuildOptionRow {
   readonly role: string;
+  /** Runa principal e os dois itens da build a que a opção pertence. */
+  readonly build: readonly number[];
   readonly kind: string;
   readonly ids: readonly number[];
   readonly games: number;
@@ -170,62 +173,143 @@ export interface BuildChoice<T> {
   readonly winRate: number;
 }
 
-export interface RoleBuild {
+/**
+ * Uma build: runa principal e dois itens completos que terminaram a partida juntos, com as runas,
+ * feitiços, botas e outros itens usados com ela.
+ */
+export interface ChampionBuild {
+  /** Identifica a build na URL, ex.: "8010-3078-6333". */
+  readonly key: string;
+  readonly keystone: number;
+  /** Os dois itens da build, do menor id para o maior (sem ordem de compra). */
+  readonly items: readonly number[];
+  readonly games: number;
+  readonly wins: number;
+  /** Fração dos jogos do campeão na posição. */
+  readonly pickRate: number;
+  readonly winRate: number;
+  /** Limite inferior de Wilson da taxa de vitória: ordena as builds mais fortes. */
+  readonly wilsonLower: number;
+  /** Opções usadas com a build, das mais jogadas para as menos; a escolha é sobre os jogos dela. */
   readonly runePages: readonly BuildChoice<RunePage>[];
-  readonly keystones: readonly BuildChoice<number>[];
   readonly spells: readonly BuildChoice<readonly number[]>[];
-  readonly core: readonly BuildChoice<readonly number[]>[];
   readonly boots: readonly BuildChoice<number>[];
-  readonly items: readonly BuildChoice<number>[];
+  /** Itens completos além dos dois da build. */
+  readonly otherItems: readonly BuildChoice<number>[];
+}
+
+export function buildKey(ids: readonly number[]): string {
+  return ids.join("-");
 }
 
 /**
- * Monta a build de uma posição a partir das opções do banco. `roleGames` são os jogos do campeão
- * na posição, o denominador da escolha. As opções vêm das mais jogadas para as menos.
+ * Monta as builds de uma posição a partir das opções do banco, das mais jogadas para as menos.
+ * `roleGames` são os jogos do campeão na posição, o denominador da escolha da build. Opções sem a
+ * linha da build ficam de fora.
  */
-export function roleBuildFrom(options: readonly BuildOptionRow[], roleGames: number): RoleBuild {
-  const choices = <T>(kind: string, value: (ids: readonly number[]) => T | null) =>
-    options
-      .filter((option) => option.kind === kind)
-      .toSorted((a, b) => b.games - a.games || b.wins - a.wins)
-      .flatMap((option) => {
-        const parsed = value(option.ids);
-        if (parsed === null) return [];
-        return [
-          {
-            value: parsed,
-            games: option.games,
-            wins: option.wins,
-            pickRate: roleGames > 0 ? option.games / roleGames : 0,
-            winRate: option.games > 0 ? option.wins / option.games : 0,
-          },
-        ];
-      });
-  const single = (ids: readonly number[]) => ids[0] ?? null;
+export function championBuildsFrom(
+  options: readonly BuildOptionRow[],
+  roleGames: number,
+): ChampionBuild[] {
+  const groups = new Map<string, BuildOptionRow[]>();
+  for (const option of options) {
+    const key = buildKey(option.build);
+    groups.set(key, [...(groups.get(key) ?? []), option]);
+  }
 
-  return {
-    runePages: choices("rune_page", runePageFrom),
-    keystones: choices("keystone", single),
-    spells: choices("spells", (ids) => ids),
-    core: choices("core", (ids) => ids),
-    boots: choices("boots", single),
-    items: choices("item", single),
-  };
+  const builds: ChampionBuild[] = [];
+  for (const [key, group] of groups) {
+    const own = group.find((option) => option.kind === "build");
+    const [keystone, ...items] = own?.ids ?? [];
+    if (own === undefined || keystone === undefined || items.length !== 2) continue;
+
+    const choices = <T>(kind: string, value: (ids: readonly number[]) => T | null) =>
+      group
+        .filter((option) => option.kind === kind)
+        .toSorted((a, b) => b.games - a.games || b.wins - a.wins)
+        .flatMap((option): BuildChoice<T>[] => {
+          const parsed = value(option.ids);
+          if (parsed === null) return [];
+          return [
+            {
+              value: parsed,
+              games: option.games,
+              wins: option.wins,
+              pickRate: option.games / own.games,
+              winRate: option.games > 0 ? option.wins / option.games : 0,
+            },
+          ];
+        });
+    const single = (ids: readonly number[]) => ids[0] ?? null;
+
+    builds.push({
+      key,
+      keystone,
+      items,
+      games: own.games,
+      wins: own.wins,
+      pickRate: roleGames > 0 ? own.games / roleGames : 0,
+      winRate: own.games > 0 ? own.wins / own.games : 0,
+      wilsonLower: wilsonLowerBound(own.wins, own.games),
+      runePages: choices("rune_page", runePageFrom),
+      spells: choices("spells", (ids) => (ids.length === 2 ? ids : null)),
+      boots: choices("boots", single),
+      otherItems: choices("item", single),
+    });
+  }
+  return sortBuilds(builds, "jogada");
+}
+
+/** Ordem da lista de builds: pelo limite de Wilson (mais fortes) ou por jogos (mais jogadas). */
+export type BuildSort = "forte" | "jogada";
+
+export const DEFAULT_BUILD_SORT: BuildSort = "forte";
+
+export const BUILD_SORTS: readonly { readonly value: BuildSort; readonly label: string }[] = [
+  { value: "forte", label: "Mais fortes" },
+  { value: "jogada", label: "Mais jogadas" },
+];
+
+/** Lê a ordem da URL; qualquer valor desconhecido vira a padrão. */
+export function parseBuildSort(raw: string | undefined): BuildSort {
+  return raw === "jogada" ? "jogada" : DEFAULT_BUILD_SORT;
 }
 
 /**
- * Página de runas em destaque: a mais usada entre as que levam a runa principal mais escolhida.
- * As páginas exatas se espalham em variações, então a mais usada no geral pode ser de outra runa
- * principal. Sem página com essa runa, fica a mais usada.
+ * Mais fortes: pelo limite de Wilson, que pesa a taxa de vitória pela amostra. Builds com menos
+ * de META_TONE_MIN_GAMES jogos vão para o fim, como na cor da taxa: com 3 de 3 vitórias, o limite
+ * (44%) passaria à frente de uma build de 47% em 300 jogos. Mais jogadas: por jogos.
  */
-export function featuredRunePage(build: RoleBuild): BuildChoice<RunePage> | undefined {
-  const keystone = build.keystones[0]?.value;
-  return build.runePages.find((page) => page.value.primary[0] === keystone) ?? build.runePages[0];
+export function sortBuilds(builds: readonly ChampionBuild[], sort: BuildSort): ChampionBuild[] {
+  const small = (build: ChampionBuild) => (build.games < META_TONE_MIN_GAMES ? 1 : 0);
+  return builds.toSorted((a, b) => {
+    const order =
+      sort === "forte"
+        ? small(a) - small(b) || b.wilsonLower - a.wilsonLower || b.games - a.games
+        : b.games - a.games || b.wins - a.wins;
+    return order || a.key.localeCompare(b.key);
+  });
 }
 
-/** Uma build sem nenhuma opção: a agregação ainda não rodou para o patch. */
-export function isEmptyBuild(build: RoleBuild): boolean {
-  return Object.values(build).every((list: readonly unknown[]) => list.length === 0);
+/** A build pedida na URL, se existir, ou a primeira da lista. */
+export function selectedBuild(
+  builds: readonly ChampionBuild[],
+  key: string | undefined,
+): ChampionBuild | undefined {
+  return builds.find((build) => build.key === key) ?? builds[0];
+}
+
+/** Fragmentos de cada fileira (ataque, flex e defesa), na ordem do cliente do jogo. */
+export const SHARD_ROWS: readonly (readonly number[])[] = [
+  [5008, 5005, 5007],
+  [5008, 5010, 5001],
+  [5011, 5013, 5001],
+];
+
+/** Opções de uma fileira de fragmentos; um fragmento escolhido fora da lista entra no fim. */
+export function shardRowOptions(row: number, selected: number | undefined): readonly number[] {
+  const options = SHARD_ROWS[row] ?? [];
+  return selected === undefined || options.includes(selected) ? options : [...options, selected];
 }
 
 /** Fragmentos de runa (não estão no runesReforged.json do Data Dragon). */

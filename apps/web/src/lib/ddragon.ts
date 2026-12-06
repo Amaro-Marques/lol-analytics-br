@@ -166,27 +166,69 @@ export function loadLatestRuneIndex(): Promise<Map<number, IconInfo>> {
 
 /** Runas e árvores de runas da versão do patch. Patch vazio usa a versão mais recente. */
 export async function loadRuneIndex(patch: string): Promise<Map<number, IconInfo>> {
+  return runeIndexFrom(await loadRuneTrees(patch));
+}
+
+export interface RuneInfo extends IconInfo {
+  readonly id: number;
+}
+
+/** Árvore de runas: a fileira 0 tem as runas principais; as fileiras 1 a 3, as demais. */
+export interface RuneTree extends RuneInfo {
+  readonly slots: readonly (readonly RuneInfo[])[];
+}
+
+/** Árvores de runas completas da versão do patch, na ordem do Data Dragon. */
+export async function loadRuneTrees(patch: string): Promise<RuneTree[]> {
   try {
     const version = await versionFor(patch);
-    if (version === undefined) return new Map();
+    if (version === undefined) return [];
 
     const styles = await fetchJson<RuneStyleJson[]>(
       `${DDRAGON}/cdn/${version}/data/${LOCALE}/runesReforged.json`,
     );
-    const index = new Map<number, IconInfo>();
-    for (const style of styles) {
-      index.set(style.id, { name: style.name, icon: `${DDRAGON}/cdn/img/${style.icon}` });
-      for (const slot of style.slots) {
-        for (const rune of slot.runes) {
-          index.set(rune.id, { name: rune.name, icon: `${DDRAGON}/cdn/img/${rune.icon}` });
-        }
-      }
-    }
-    return index;
+    const rune = (item: RuneJson): RuneInfo => ({
+      id: item.id,
+      name: item.name,
+      icon: `${DDRAGON}/cdn/img/${item.icon}`,
+    });
+    return styles.map((style) => ({
+      ...rune(style),
+      slots: style.slots.map((slot) => slot.runes.map(rune)),
+    }));
   } catch (error) {
     console.warn("Data Dragon indisponível; runas sem ícone.", error);
-    return new Map();
+    return [];
   }
+}
+
+/** Árvores e runas por id (8010 é Conquistador, 8000 é Precisão). */
+export function runeIndexFrom(trees: readonly RuneTree[]): Map<number, IconInfo> {
+  const index = new Map<number, IconInfo>();
+  for (const tree of trees) {
+    index.set(tree.id, { name: tree.name, icon: tree.icon });
+    for (const rune of tree.slots.flat()) {
+      index.set(rune.id, { name: rune.name, icon: rune.icon });
+    }
+  }
+  return index;
+}
+
+/** Ícones dos fragmentos de runa, que não estão no runesReforged.json. */
+const SHARD_ICON_FILES: Readonly<Record<number, string>> = {
+  5001: "StatModsHealthScalingIcon.png",
+  5005: "StatModsAttackSpeedIcon.png",
+  5007: "StatModsCDRScalingIcon.png",
+  5008: "StatModsAdaptiveForceIcon.png",
+  5010: "StatModsMovementSpeedIcon.png",
+  5011: "StatModsHealthPlusIcon.png",
+  5013: "StatModsTenacityIcon.png",
+};
+
+/** URL do ícone de um fragmento, ou undefined para um id desconhecido. */
+export function shardIconUrl(id: number): string | undefined {
+  const file = SHARD_ICON_FILES[id];
+  return file === undefined ? undefined : `${DDRAGON}/cdn/img/perk-images/StatMods/${file}`;
 }
 
 /** Itens da versão do patch, por id numérico (3078 é Força da Trindade). */
