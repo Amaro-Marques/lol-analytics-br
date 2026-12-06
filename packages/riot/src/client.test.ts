@@ -109,7 +109,19 @@ describe("createRiotClient", () => {
         gameType: "MATCHED_GAME",
         gameStartTime: 1_000,
         observers: { encryptionKey: "segredo-do-observador" },
-        participants: [{ puuid: "p1", teamId: 100, championId: 266, bot: false, spell1Id: 4 }],
+        participants: [
+          {
+            puuid: "p1",
+            teamId: 100,
+            championId: 266,
+            bot: false,
+            riotId: "Foo#BR1",
+            spell1Id: 4,
+            spell2Id: 12,
+            perks: { perkIds: [8010, 9111], perkStyle: 8000, perkSubStyle: 8400 },
+          },
+        ],
+        bannedChampions: [{ championId: 157, teamId: 100, pickTurn: 1 }],
       }),
     );
     const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
@@ -120,8 +132,64 @@ describe("createRiotClient", () => {
       priority: "user",
     });
 
-    expect(game.participants).toEqual([{ puuid: "p1", teamId: 100, championId: 266, bot: false }]);
+    expect(game.participants).toEqual([
+      {
+        puuid: "p1",
+        teamId: 100,
+        championId: 266,
+        bot: false,
+        riotId: "Foo#BR1",
+        spell1Id: 4,
+        spell2Id: 12,
+        perks: { perkIds: [8010, 9111], perkStyle: 8000, perkSubStyle: 8400 },
+      },
+    ]);
+    expect(game.bannedChampions).toEqual([{ championId: 157, teamId: 100, pickTurn: 1 }]);
     expect(JSON.stringify(game)).not.toContain("segredo-do-observador");
+  });
+
+  it("SPECTATOR-V5 aceita runas fora do formato e segue sem elas", async () => {
+    const fetchMock = scriptedFetch(
+      json({
+        gameId: 1,
+        gameMode: "CLASSIC",
+        gameType: "MATCHED_GAME",
+        gameStartTime: 1_000,
+        participants: [
+          { puuid: "p1", teamId: 100, championId: 266, bot: false, perks: { perkIds: "x" } },
+        ],
+      }),
+    );
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    const game = await client.getActiveGameByPuuid({
+      region: "br1",
+      puuid: "puuid-1",
+      priority: "user",
+    });
+
+    expect(game.participants[0]?.perks).toBeUndefined();
+    expect(game.participants[0]?.championId).toBe(266);
+  });
+
+  it("CHAMPION-MASTERY-V4 usa o host da plataforma e descarta entrada fora do formato", async () => {
+    const fetchMock = scriptedFetch(
+      json([
+        { championId: 103, championLevel: 12, championPoints: 150_000, lastPlayTime: 1 },
+        { championId: "?", championLevel: 1, championPoints: 0 },
+      ]),
+    );
+    const client = createRiotClient({ apiKey: "k", fetch: fetchMock });
+
+    const masteries = await client.getChampionMasteries(SUMMONER_ARGS);
+
+    expect(masteries).toEqual([
+      { championId: 103, championLevel: 12, championPoints: 150_000, lastPlayTime: 1 },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://br1.api.riotgames.com/lol/champion-mastery/v4/champion-masteries/by-puuid/puuid-1",
+      expect.anything(),
+    );
   });
 
   it("LEAGUE-V4 por PUUID descarta entrada com elo desconhecido e mantém a solo/duo", async () => {

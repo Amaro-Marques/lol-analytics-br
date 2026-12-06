@@ -74,6 +74,48 @@ describe("matchSchema", () => {
   it("descarta campos extras sem falhar", () => {
     expect(matchSchema.safeParse({ ...match, campoNovo: 1 }).success).toBe(true);
   });
+
+  it("lê farm, visão, nível e as métricas de challenges", () => {
+    const parsed = matchSchema.parse({
+      ...match,
+      info: {
+        ...match.info,
+        participants: [
+          {
+            ...participant,
+            totalMinionsKilled: 180,
+            neutralMinionsKilled: 12,
+            visionScore: 25,
+            summonerLevel: 310,
+            challenges: { soloKills: 2, takedownsBeforeJungleMinionSpawn: 1, outraMetrica: 9 },
+          },
+        ],
+      },
+    });
+    const [first] = parsed.info.participants;
+
+    expect(first).toMatchObject({
+      totalMinionsKilled: 180,
+      neutralMinionsKilled: 12,
+      visionScore: 25,
+      summonerLevel: 310,
+      challenges: { soloKills: 2, takedownsBeforeJungleMinionSpawn: 1 },
+    });
+  });
+
+  it("aceita a partida quando as métricas opcionais vêm fora do formato", () => {
+    const result = matchSchema.safeParse({
+      ...match,
+      info: {
+        ...match.info,
+        participants: [{ ...participant, visionScore: "alto", challenges: "nenhum" }],
+      },
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.info.participants[0]?.visionScore).toBeUndefined();
+    expect(result.data?.info.participants[0]?.challenges).toBeUndefined();
+  });
 });
 
 describe("apexLeagueSchema", () => {
