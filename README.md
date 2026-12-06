@@ -6,7 +6,7 @@ Site de analytics, estudo e consulta de builds meta para League of Legends, insp
 
 ## Status
 
-**Fases 0 a 6 mergeadas no `develop`:** ingestão, agregação por patch, site do meta, busca e perfil de invocador, e partida ao vivo. A partida ao vivo fica atrás de flags, desligadas por padrão. **Fase 7 (produção) em andamento:** o build de produção passa. Faltam a hospedagem, a chave de produção da Riot e a medição de performance. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
+**Fases 0 a 6 mergeadas no `develop`:** ingestão, agregação por patch, site do meta, busca e perfil de invocador, e partida ao vivo. A partida ao vivo fica atrás de flags, desligadas por padrão. **Fase 7 (produção) em andamento:** o build de produção passa, e as páginas ganharam o novo visual, com tiers na tier list e builds e runas na página de campeão. Faltam a hospedagem, a chave de produção da Riot e a medição de performance. O roteiro completo está em [docs/PROMPT.md](docs/PROMPT.md) e as decisões técnicas em [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Requisitos
 
