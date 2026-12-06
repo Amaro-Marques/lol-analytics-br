@@ -46,8 +46,9 @@ export function buildChampionRoleStats(input: BuildInput): ChampionRoleStatInser
 }
 
 /**
- * Linhas de opção de build do patch. A contagem já vem limitada às opções mais jogadas; a escolha
- * de cada opção é calculada no site, dividindo pelos jogos do campeão na posição.
+ * Linhas de opção de build do patch. A contagem já vem limitada às builds mais jogadas e às opções
+ * mais usadas em cada uma; a escolha é calculada no site, dividindo pelos jogos do campeão na
+ * posição (para a build) ou pelos jogos da build (para as opções dela).
  */
 export function buildChampionBuildOptions(
   region: string,
@@ -59,6 +60,7 @@ export function buildChampionBuildOptions(
     patch,
     role: count.role,
     championId: count.championId,
+    build: [...count.build],
     kind: count.kind,
     ids: [...count.ids],
     games: count.games,

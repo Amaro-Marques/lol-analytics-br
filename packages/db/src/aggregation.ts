@@ -72,28 +72,30 @@ export async function countChampionRoles(
 export interface BuildOptionCount {
   readonly role: string;
   readonly championId: number;
+  /** Runa principal e os dois itens da build a que a opção pertence. */
+  readonly build: number[];
   readonly kind: BuildOptionKind;
   readonly ids: number[];
   readonly games: number;
   readonly wins: number;
 }
 
-/** Itens do patch que a contagem separa: completos (para núcleo e itens) e botas. */
+/** Itens do patch que a contagem separa: completos (para as builds e itens) e botas. */
 export interface ItemGroups {
   readonly completed: readonly number[];
   readonly boots: readonly number[];
 }
 
-/** Quantas opções de cada tipo ficam por campeão e posição, das mais jogadas para as menos. */
+/**
+ * Quantas opções ficam, das mais jogadas para as menos: `build` conta por campeão e posição; os
+ * outros tipos, dentro de cada build.
+ */
 export const BUILD_OPTION_LIMITS: Readonly<Record<BuildOptionKind, number>> = {
-  // As páginas se espalham entre variações da mesma runa principal: com mais páginas, o site acha a
-  // página mais usada da runa principal mais escolhida.
-  rune_page: 8,
-  keystone: 3,
-  spells: 3,
-  core: 3,
-  boots: 3,
-  item: 8,
+  build: 8,
+  rune_page: 3,
+  spells: 2,
+  boots: 2,
+  item: 6,
 };
 
 /**
@@ -116,19 +118,20 @@ function intArrayLiteral(values: readonly number[]): string {
 }
 
 /**
- * Conta as opções de build por (posição, campeão) num (região, patch), numa única consulta, e
- * devolve só as mais jogadas de cada tipo (BUILD_OPTION_LIMITS). Runas fora do formato esperado
- * ficam de fora da página de runas, sem erro. Os itens ficam de fora quando `items` é nulo (Data
- * Dragon indisponível), porque sem ele não dá para saber quais itens são completos.
+ * Conta as builds por (posição, campeão) num (região, patch), numa única consulta. Uma build é a
+ * runa principal com um par de itens completos que terminaram a partida juntos; uma partida com
+ * três itens completos entra em três builds. Ficam as mais jogadas (BUILD_OPTION_LIMITS.build) e,
+ * dentro de cada uma, as páginas de runas, feitiços, botas e os outros itens completos mais usados.
+ * Runas fora do formato esperado deixam a partida fora das builds, sem erro.
  *
- * Os itens são os seis espaços finais, sem o amuleto (`items[7]`). Sem a timeline, o núcleo é um
- * trio de itens completos que terminaram a partida juntos, não a ordem de compra.
+ * Os itens são os seis espaços finais, sem o amuleto (`items[7]`). Sem a timeline, o par não diz
+ * a ordem de compra.
  */
 export async function countBuildOptions(
   db: Database,
   region: string,
   patch: string,
-  items: ItemGroups | null,
+  items: ItemGroups,
 ): Promise<BuildOptionCount[]> {
   const runeId = (path: string) => sql.raw(`(runes #>> '{${path}}')::int`);
   const limits = sql.join(
@@ -136,54 +139,52 @@ export async function countBuildOptions(
     sql`, `,
   );
 
-  const itemOptions =
-    items === null
-      ? sql``
-      : sql`
-        union all
-        select role, champion_id, 'item', array[item], win
-        from finals, unnest(finals.completed) as item
-        union all
-        select role, champion_id, 'boots', array[boot], win
-        from finals, unnest(finals.boots) as boot
-        union all
-        select role, champion_id, 'core', array[a.item, b.item, c.item], win
-        from finals,
-          unnest(finals.completed) with ordinality as a(item, n),
-          unnest(finals.completed) with ordinality as b(item, n),
-          unnest(finals.completed) with ordinality as c(item, n)
-        where a.n < b.n and b.n < c.n`;
-
-  const completed = intArrayLiteral(items?.completed ?? []);
-  const boots = intArrayLiteral(items?.boots ?? []);
-
   const query = sql`
     with base as (
-      select role, champion_id, win, spells, runes, items
-      from ${matchParticipants}
-      where region = ${region} and patch = ${patch} and role is not null
-    ),
-    finals as (
-      select role, champion_id, win,
+      select role, champion_id, win, spells, runes,
+        ${runeId("styles,0,selections,0,perk")} as keystone,
         array(
           select distinct item from unnest(items[1:6]) as item
-          where item = any(${completed}::int[]) order by item
+          where item = any(${intArrayLiteral(items.completed)}::int[]) order by item
         ) as completed,
         array(
           select distinct item from unnest(items[1:6]) as item
-          where item = any(${boots}::int[])
+          where item = any(${intArrayLiteral(items.boots)}::int[])
         ) as boots
-      from base
+      from ${matchParticipants}
+      where region = ${region} and patch = ${patch} and role is not null
+    ),
+    pairs as (
+      select base.*, array[base.keystone, a.item, b.item] as build
+      from base,
+        unnest(base.completed) with ordinality as a(item, n),
+        unnest(base.completed) with ordinality as b(item, n)
+      where a.n < b.n and base.keystone is not null
+    ),
+    top_builds as (
+      select role, champion_id, build
+      from (
+        select role, champion_id, build, row_number() over (
+          partition by role, champion_id
+          order by count(*) desc, sum(case when win then 1 else 0 end) desc, build
+        ) as position
+        from pairs
+        group by role, champion_id, build
+      ) as ranked_builds
+      where position <= ${BUILD_OPTION_LIMITS.build}::int
+    ),
+    members as (
+      select pairs.* from pairs join top_builds using (role, champion_id, build)
     ),
     options as (
-      select role, champion_id, 'spells' as kind,
-        array[least(spells[1], spells[2]), greatest(spells[1], spells[2])] as ids, win
-      from base where cardinality(spells) = 2
+      select role, champion_id, build, 'build' as kind, build as ids, win
+      from members
       union all
-      select role, champion_id, 'keystone', array[${runeId("styles,0,selections,0,perk")}], win
-      from base
+      select role, champion_id, build, 'spells',
+        array[least(spells[1], spells[2]), greatest(spells[1], spells[2])], win
+      from members where cardinality(spells) = 2
       union all
-      select role, champion_id, 'rune_page', array[
+      select role, champion_id, build, 'rune_page', array[
         ${runeId("styles,0,style")},
         ${runeId("styles,0,selections,0,perk")},
         ${runeId("styles,0,selections,1,perk")},
@@ -196,29 +197,35 @@ export async function countBuildOptions(
         ${runeId("statPerks,flex")},
         ${runeId("statPerks,defense")}
       ], win
-      from base
-      ${itemOptions}
+      from members
+      union all
+      select role, champion_id, build, 'boots', array[boot], win
+      from members, unnest(members.boots) as boot
+      union all
+      select role, champion_id, build, 'item', array[item], win
+      from members, unnest(members.completed) as item
+      where item <> all(members.build[2:3])
     ),
     counted as (
-      select role, champion_id, kind, ids,
+      select role, champion_id, build, kind, ids,
         count(*)::int as games,
         sum(case when win then 1 else 0 end)::int as wins
       from options
       where array_position(ids, null) is null
-      group by role, champion_id, kind, ids
+      group by role, champion_id, build, kind, ids
     ),
     ranked as (
       select counted.*, row_number() over (
-        partition by role, champion_id, kind order by games desc, wins desc, ids
+        partition by role, champion_id, build, kind order by games desc, wins desc, ids
       ) as position
       from counted
     )
-    select ranked.role, ranked.champion_id as "championId", ranked.kind, ranked.ids,
+    select ranked.role, ranked.champion_id as "championId", ranked.build, ranked.kind, ranked.ids,
       ranked.games, ranked.wins
     from ranked
     join (values ${limits}) as limits(kind, max_options) on limits.kind = ranked.kind
     where ranked.position <= limits.max_options
-    order by ranked.role, ranked.champion_id, ranked.kind, ranked.position`;
+    order by ranked.role, ranked.champion_id, ranked.build, ranked.kind, ranked.position`;
 
   const result = await db.execute(query);
   return rowsOf<BuildOptionCount>(result);

@@ -181,29 +181,22 @@ export const championRoleStats = pgTable(
 
 /**
  * Tipos de opção de build e o formato de `ids` em cada um:
+ * - `build`: a build em si, runa principal e dois itens completos (do menor id para o maior);
  * - `rune_page`: árvore principal, 4 runas dela, árvore secundária, 2 runas dela e os fragmentos
  *   de ataque, flex e defesa (11 ids, nessa ordem);
- * - `keystone`: a runa principal;
  * - `spells`: os dois feitiços, do menor id para o maior;
- * - `core`: três itens completos que terminaram a partida juntos, do menor id para o maior;
  * - `boots`: a bota;
- * - `item`: um item completo.
+ * - `item`: um item completo além dos dois da build.
  */
-export const BUILD_OPTION_KINDS = [
-  "rune_page",
-  "keystone",
-  "spells",
-  "core",
-  "boots",
-  "item",
-] as const;
+export const BUILD_OPTION_KINDS = ["build", "rune_page", "spells", "boots", "item"] as const;
 
 export type BuildOptionKind = (typeof BUILD_OPTION_KINDS)[number];
 
 /**
- * Opções de build mais usadas por um campeão numa posição, por patch e região. Vêm dos itens
- * finais, runas e feitiços de `match_participants`, sem a timeline: não há ordem de compra nem
- * itens iniciais. Como `champion_role_stats`, é recalculada inteira por (região, patch).
+ * Builds mais usadas por um campeão numa posição, por patch e região, e as runas, feitiços, botas
+ * e itens usados com cada uma. Uma build é a runa principal com um par de itens completos que
+ * terminaram a partida juntos. Vêm de `match_participants`, sem a timeline: não há ordem de compra
+ * nem itens iniciais. Como `champion_role_stats`, é recalculada inteira por (região, patch).
  */
 export const championBuildOptions = pgTable(
   "champion_build_options",
@@ -213,10 +206,12 @@ export const championBuildOptions = pgTable(
     patch: text("patch").notNull(),
     role: text("role").notNull(),
     championId: integer("champion_id").notNull(),
+    /** Build a que a opção pertence: runa principal e os dois itens. Na linha `build`, igual a `ids`. */
+    build: integer("build").array().notNull(),
     kind: text("kind").$type<BuildOptionKind>().notNull(),
     /** Ids da opção, no formato do tipo (ver BUILD_OPTION_KINDS). */
     ids: integer("ids").array().notNull(),
-    /** Jogos do campeão na posição com essa opção. Dividido pelos jogos da posição, dá a escolha. */
+    /** Jogos com essa opção. Na linha `build`, os jogos da build; nas outras, os jogos da build com a opção. */
     games: integer("games").notNull(),
     wins: integer("wins").notNull(),
     computedAt: timestamptz("computed_at").notNull().defaultNow(),
@@ -229,12 +224,13 @@ export const championBuildOptions = pgTable(
       table.patch,
       table.championId,
       table.role,
+      table.build,
       table.kind,
       table.ids,
     ),
     check(
       "champion_build_options_kind_check",
-      sql`${table.kind} in ('rune_page', 'keystone', 'spells', 'core', 'boots', 'item')`,
+      sql`${table.kind} in ('build', 'rune_page', 'spells', 'boots', 'item')`,
     ),
   ],
 );

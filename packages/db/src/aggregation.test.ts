@@ -222,8 +222,12 @@ async function seedBuilds() {
       runes: GRASP_PAGE,
       items: [3071, 3047, 3078, 3053, 6333, 0, 3340],
     }),
-    // Runas fora do formato: fica de fora das runas, mas conta nos feitiços.
-    buildParticipant("BR1_10", "g4", false, { spells: [4, 14], runes: {}, items: [] }),
+    // Runas fora do formato: sem runa principal, fica fora das builds mesmo com dois itens completos.
+    buildParticipant("BR1_10", "g4", false, {
+      spells: [4, 14],
+      runes: {},
+      items: [3078, 3053, 0, 0, 0, 0, 3340],
+    }),
   ]);
   // Outro patch, que não pode entrar na contagem do 16.23.
   await saveMatch(db, matchRow("BR1_11", "16.22"), [
@@ -231,102 +235,124 @@ async function seedBuilds() {
       "BR1_11",
       "g5",
       true,
-      { spells: [4, 6], runes: GRASP_PAGE, items: [3071, 0, 0, 0, 0, 0, 0] },
+      { spells: [4, 6], runes: GRASP_PAGE, items: [3071, 3053, 0, 0, 0, 0, 0] },
       "16.22",
     ),
   ]);
   return db;
 }
 
-function optionsOf(counts: Awaited<ReturnType<typeof countBuildOptions>>, kind: string) {
+type Counts = Awaited<ReturnType<typeof countBuildOptions>>;
+
+/** Opções de um tipo; com `build`, só as dessa build. */
+function optionsOf(counts: Counts, kind: string, build?: readonly number[]) {
   return counts
-    .filter((row) => row.kind === kind)
+    .filter(
+      (row) => row.kind === kind && (build === undefined || row.build.join() === build.join()),
+    )
     .map((row) => ({ ids: row.ids, games: row.games, wins: row.wins }));
 }
 
+const CONQUEROR_IDS = [8000, 8010, 9111, 9104, 8299, 8400, 8444, 8451, 5008, 5008, 5001];
+const GRASP_IDS = [8400, 8437, 8446, 8429, 8451, 8000, 9111, 9104, 5008, 5008, 5001];
+
 describe("countBuildOptions", () => {
-  it("conta feitiços sem importar a ordem, e só no patch pedido", async () => {
+  it("conta builds de runa principal e par de itens completos, só no patch pedido", async () => {
     const db = await seedBuilds();
 
     const counts = await countBuildOptions(db, "br1", "16.23", ITEMS);
+    const builds = optionsOf(counts, "build");
 
-    expect(optionsOf(counts, "spells")).toEqual([
-      { ids: [4, 14], games: 3, wins: 1 },
-      { ids: [4, 12], games: 1, wins: 1 },
+    // g1 e g2 (Conquistador) terminaram com Sterak, Trinity e Dança: três pares cada.
+    expect(builds.slice(0, 3)).toEqual([
+      { ids: [8010, 3053, 3078], games: 2, wins: 1 },
+      { ids: [8010, 3053, 6333], games: 2, wins: 1 },
+      { ids: [8010, 3078, 6333], games: 2, wins: 1 },
     ]);
+    // A partida de 16.22 com Aperto, Cutelo e Sterak não entra.
+    expect(builds).toContainEqual({ ids: [8437, 3053, 3071], games: 1, wins: 1 });
     expect(counts.every((row) => row.role === "TOP" && row.championId === 86)).toBe(true);
+    expect(
+      counts
+        .filter((row) => row.kind === "build")
+        .every((row) => row.build.join() === row.ids.join()),
+    ).toBe(true);
   });
 
-  it("monta a página de runas completa e a runa principal, ignorando runas fora do formato", async () => {
+  it("guarda só as builds mais jogadas de cada campeão e posição", async () => {
+    const db = await seedBuilds();
+
+    const builds = optionsOf(await countBuildOptions(db, "br1", "16.23", ITEMS), "build");
+
+    // São 9 builds (3 de Conquistador e 6 de Aperto); no empate, a de ids maiores fica de fora.
+    expect(builds).toHaveLength(BUILD_OPTION_LIMITS.build);
+    expect(builds.map((row) => row.ids)).not.toContainEqual([8437, 3078, 6333]);
+  });
+
+  it("conta runas, feitiços, botas e os outros itens dentro de cada build", async () => {
     const db = await seedBuilds();
 
     const counts = await countBuildOptions(db, "br1", "16.23", ITEMS);
+    const conqueror = [8010, 3053, 3078];
+    const grasp = [8437, 3053, 3078];
 
-    expect(optionsOf(counts, "rune_page")).toEqual([
-      {
-        ids: [8000, 8010, 9111, 9104, 8299, 8400, 8444, 8451, 5008, 5008, 5001],
-        games: 2,
-        wins: 1,
-      },
-      {
-        ids: [8400, 8437, 8446, 8429, 8451, 8000, 9111, 9104, 5008, 5008, 5001],
-        games: 1,
-        wins: 1,
-      },
+    expect(optionsOf(counts, "rune_page", conqueror)).toEqual([
+      { ids: CONQUEROR_IDS, games: 2, wins: 1 },
     ]);
-    expect(optionsOf(counts, "keystone")).toEqual([
-      { ids: [8010], games: 2, wins: 1 },
-      { ids: [8437], games: 1, wins: 1 },
-    ]);
-  });
-
-  it("conta botas, itens completos e trios de itens completos, sem o amuleto", async () => {
-    const db = await seedBuilds();
-
-    const counts = await countBuildOptions(db, "br1", "16.23", ITEMS);
-
-    expect(optionsOf(counts, "boots")).toEqual([
-      { ids: [3047], games: 2, wins: 2 },
+    expect(optionsOf(counts, "spells", conqueror)).toEqual([{ ids: [4, 14], games: 2, wins: 1 }]);
+    expect(optionsOf(counts, "boots", conqueror)).toEqual([
+      { ids: [3047], games: 1, wins: 1 },
       { ids: [3111], games: 1, wins: 0 },
     ]);
-    expect(optionsOf(counts, "item")).toEqual([
-      { ids: [3053], games: 3, wins: 2 },
-      { ids: [3078], games: 3, wins: 2 },
-      { ids: [6333], games: 3, wins: 2 },
+    // Os dois itens da build não se repetem entre os outros itens.
+    expect(optionsOf(counts, "item", conqueror)).toEqual([{ ids: [6333], games: 2, wins: 1 }]);
+
+    expect(optionsOf(counts, "rune_page", grasp)).toEqual([{ ids: GRASP_IDS, games: 1, wins: 1 }]);
+    expect(optionsOf(counts, "spells", grasp)).toEqual([{ ids: [4, 12], games: 1, wins: 1 }]);
+    expect(optionsOf(counts, "item", grasp)).toEqual([
       { ids: [3071], games: 1, wins: 1 },
+      { ids: [6333], games: 1, wins: 1 },
     ]);
-    // Os três terminaram com Sterak, Trinity e Dança; o terceiro também tinha o Cutelo.
-    expect(optionsOf(counts, "core")[0]).toEqual({ ids: [3053, 3078, 6333], games: 3, wins: 2 });
-    expect(optionsOf(counts, "core")).toHaveLength(3);
   });
 
-  it("sem os grupos de itens, conta só runas e feitiços", async () => {
+  it("deixa de fora runas fora do formato, itens que não são completos e o amuleto", async () => {
     const db = await seedBuilds();
 
-    const counts = await countBuildOptions(db, "br1", "16.23", null);
+    const counts = await countBuildOptions(db, "br1", "16.23", ITEMS);
 
-    expect(new Set(counts.map((row) => row.kind))).toEqual(
-      new Set(["spells", "keystone", "rune_page"]),
-    );
+    // g4 (sem runas) não tem build; Lâmina de Doran (1055) e o amuleto (3340) nunca aparecem.
+    const spellGames = counts
+      .filter((row) => row.kind === "spells")
+      .reduce((sum, row) => sum + row.games, 0);
+    const buildGames = counts
+      .filter((row) => row.kind === "build")
+      .reduce((sum, row) => sum + row.games, 0);
+    expect(spellGames).toBe(buildGames);
+    expect(
+      counts
+        .filter((row) => row.kind === "item")
+        .every((row) => ITEMS.completed.includes(row.ids[0] ?? 0)),
+    ).toBe(true);
   });
 
-  it("guarda no máximo o limite de opções de cada tipo", async () => {
+  it("guarda no máximo o limite de opções de cada tipo dentro da build", async () => {
     const db = await createTestDatabase();
-    const many = Array.from({ length: 12 }, (_, index) => index);
+    const many = Array.from({ length: 5 }, (_, index) => index);
     await saveMatch(
       db,
       matchRow("BR1_20", "16.23"),
       many.map((index) =>
         buildParticipant("BR1_20", `m${index}`, true, {
           spells: [4, 20 + index],
-          runes: {},
-          items: [],
+          runes: CONQUEROR_PAGE,
+          items: [3078, 3053],
         }),
       ),
     );
 
     const counts = await countBuildOptions(db, "br1", "16.23", ITEMS);
 
+    expect(optionsOf(counts, "build")).toEqual([{ ids: [8010, 3053, 3078], games: 5, wins: 5 }]);
     expect(optionsOf(counts, "spells")).toHaveLength(BUILD_OPTION_LIMITS.spells);
   });
 });
@@ -338,6 +364,7 @@ describe("replaceChampionBuildOptions", () => {
       patch,
       role: "TOP",
       championId: 86,
+      build: [8010, 3053, 3078],
       kind: "spells" as const,
       ids: [4, 14],
       games,
@@ -361,7 +388,7 @@ describe("replaceChampionBuildOptions", () => {
 
   it("grava em partes quando as linhas passam do limite de parâmetros de uma consulta", async () => {
     const db = await createTestDatabase();
-    // 9.000 linhas de 8 colunas dariam 72.000 parâmetros num insert só (o limite é 65.535).
+    // 9.000 linhas de 9 colunas dariam 81.000 parâmetros num insert só (o limite é 65.535).
     const rows = Array.from({ length: 9000 }, (_, index) => ({
       ...optionRow("16.23", 1),
       championId: index,

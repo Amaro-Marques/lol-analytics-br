@@ -36,6 +36,13 @@
       "when": 1796538791280,
       "tag": "0004_build_options",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796541412775,
+      "tag": "0005_champion_builds",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,15 @@ import { aggregateRegion } from "./aggregate";
 const ITEM_GROUPS = { completed: [3078, 6333], boots: [3047] };
 const ITEMS = async () => ITEM_GROUPS;
 
+/** Eletrocutar (8112) na Dominação, com Feitiçaria de secundária. */
+const ELECTROCUTE_PAGE = {
+  statPerks: { offense: 5008, flex: 5008, defense: 5001 },
+  styles: [
+    { style: 8100, selections: [{ perk: 8112 }, { perk: 8126 }, { perk: 8138 }, { perk: 8135 }] },
+    { style: 8200, selections: [{ perk: 8226 }, { perk: 8210 }] },
+  ],
+};
+
 function matchRow(matchId: string, patch: string, region = "br1"): MatchInsert {
   return {
     matchId,
@@ -38,8 +47,8 @@ function participant(
     championId,
     role,
     spells: [4, 14],
-    runes: {},
-    items: [],
+    runes: ELECTROCUTE_PAGE,
+    items: [3078, 3047, 6333, 0, 0, 0, 3340],
     win,
   };
 }
@@ -131,16 +140,18 @@ describe("aggregateRegion", () => {
 });
 
 describe("aggregateRegion: builds", () => {
-  it("grava as opções de build de cada patch quando os itens do Data Dragon chegam", async () => {
+  it("grava as builds de cada patch quando os itens do Data Dragon chegam", async () => {
     const db = await seededDatabase();
 
     const result = await aggregateRegion(db, "br1", 2, ITEMS);
 
     const options = await db.select().from(championBuildOptions);
-    const ahriSpells = options.find(
-      (row) => row.patch === "16.23" && row.championId === 103 && row.kind === "spells",
-    );
-    expect(ahriSpells).toMatchObject({ role: "MIDDLE", ids: [4, 14], games: 3, wins: 2 });
+    const ahri = (kind: string) =>
+      options.find((row) => row.patch === "16.23" && row.championId === 103 && row.kind === kind);
+    const build = [8112, 3078, 6333];
+    expect(ahri("build")).toMatchObject({ role: "MIDDLE", build, ids: build, games: 3, wins: 2 });
+    expect(ahri("spells")).toMatchObject({ build, ids: [4, 14], games: 3, wins: 2 });
+    expect(ahri("boots")).toMatchObject({ build, ids: [3047], games: 3, wins: 2 });
     expect(result.patches.every((item) => item.buildOptions !== null)).toBe(true);
   });
 
@@ -148,6 +159,7 @@ describe("aggregateRegion: builds", () => {
     const db = await seededDatabase();
     await aggregateRegion(db, "br1", 2, ITEMS);
     const before = await db.select().from(championBuildOptions);
+    expect(before.length).toBeGreaterThan(0);
 
     const result = await aggregateRegion(db, "br1", 2, async () => null);
 
