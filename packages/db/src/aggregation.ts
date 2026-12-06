@@ -116,8 +116,8 @@ export const SKILL_OPTION_LIMITS: Readonly<Record<SkillOptionKind, number>> = {
 /**
  * Pontos de habilidade comparados na ordem (`skill_order`). Só entra quem chegou a esse nível, para
  * que partidas curtas não virem caminhos à parte; o mesmo corte vale para `skill_max`. No nível 13
- * a primeira habilidade já está no máximo e a segunda está perto: ele mantém metade dos suportes
- * na amostra, contra 15% no nível 15 (patch 16.23 da br1).
+ * a primeira habilidade já está no máximo e a segunda está perto: ele mantém 48% dos suportes
+ * na amostra, contra 17% no nível 15 (patch 16.23 da br1).
  */
 export const SKILL_ORDER_POINTS = 13;
 
