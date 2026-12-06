@@ -7,6 +7,12 @@
 export const Z_95 = 1.96;
 
 /**
+ * Jogos mínimos de um campeão numa posição para ter limite de Wilson (DECISIONS, 018). O worker
+ * grava com ele e o site o mostra na tier list.
+ */
+export const MIN_SAMPLE_GAMES = 100;
+
+/**
  * Limite inferior do intervalo de confiança de Wilson para uma proporção. Com poucas partidas a
  * taxa bruta engana: 2 vitórias em 2 jogos dão 100%, mas o limite inferior fica bem mais baixo,
  * e ordenar por ele não premia amostras pequenas. Devolve 0 sem amostra.

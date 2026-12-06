@@ -67,6 +67,7 @@ async function harness(riot: Partial<IngestRiot>, minTier: HandlerDeps["minTier"
     config,
     minTier,
     now: () => clock.current,
+    itemGroups: async () => null,
   };
   return { deps, db, jobs, clock } satisfies Harness;
 }

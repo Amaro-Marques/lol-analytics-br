@@ -2,6 +2,8 @@
  * Parâmetros da ingestão. Ficam no código, com valores do roteiro, para não ampliar as variáveis
  * de ambiente nesta fase. Ajustar aqui e documentar em docs/DECISIONS.md.
  */
+import { MIN_SAMPLE_GAMES } from "@lol/shared/stats";
+
 export interface IngestConfig {
   /** Quantas páginas de ladder buscar por divisão (cada página tem até 205 jogadores). */
   readonly seedPagesPerDivision: number;
@@ -33,6 +35,6 @@ export const DEFAULT_INGEST_CONFIG: IngestConfig = {
   refreshAfterMs: 6 * HOUR_MS,
   seedIntervalMs: 6 * HOUR_MS,
   aggregateIntervalMs: HOUR_MS,
-  minSampleGames: 100,
+  minSampleGames: MIN_SAMPLE_GAMES,
   concurrency: 8,
 };

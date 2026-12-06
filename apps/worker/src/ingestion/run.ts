@@ -20,7 +20,7 @@ export async function runIngestJob(deps: HandlerDeps, job: IngestJob): Promise<v
       await handleMatch(deps, job.data);
       return;
     case "aggregate":
-      await aggregateRegion(deps.db, job.data.region, deps.config.minSampleGames);
+      await aggregateRegion(deps.db, job.data.region, deps.config.minSampleGames, deps.itemGroups);
       return;
   }
 }
