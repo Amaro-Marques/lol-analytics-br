@@ -5,7 +5,8 @@ import { RiotApiError } from "@lol/riot/errors";
 import { isRegionId, REGIONS } from "@lol/shared/regions";
 import { ProfileView } from "@/components/profile-view";
 import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
-import { loadProfile, parseRiotId, type Profile } from "@/lib/profile";
+import { isLiveGameEnabled } from "@/lib/live-game";
+import { decodeRiotIdSegment, loadProfile, parseRiotId, type Profile } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ interface ProfilePageProps {
 
 export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
   const { gameName, tagLine } = await params;
-  const riotId = parseRiotId(gameName, tagLine);
+  const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
   return {
     title: riotId
       ? `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
 export default async function ProfilePage({ params }: ProfilePageProps) {
   const { region: regionParam, gameName, tagLine } = await params;
   const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
-  const riotId = parseRiotId(gameName, tagLine);
+  const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
   if (region === null || riotId === null) notFound();
 
   let profile: Profile;
@@ -48,7 +49,11 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
   const champions: ReadonlyMap<number, ChampionInfo> =
     patch === undefined ? new Map() : await loadChampionIndex(patch);
 
-  return <ProfileView profile={profile} champions={champions} />;
+  const liveGameHref = isLiveGameEnabled()
+    ? `/invocador/${region}/${encodeURIComponent(riotId.gameName)}/${encodeURIComponent(riotId.tagLine)}/ao-vivo`
+    : undefined;
+
+  return <ProfileView profile={profile} champions={champions} liveGameHref={liveGameHref} />;
 }
 
 function errorStatus(error: unknown): number | null {
