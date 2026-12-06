@@ -9,9 +9,11 @@
  * Índices de FK: a coluna FK fica como primeira coluna de um índice único ou composto, que já
  * atende a busca pela chave estrangeira. Ver docs/DECISIONS.md (013).
  */
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -173,6 +175,66 @@ export const championRoleStats = pgTable(
       table.patch,
       table.role,
       table.championId,
+    ),
+  ],
+);
+
+/**
+ * Tipos de opção de build e o formato de `ids` em cada um:
+ * - `rune_page`: árvore principal, 4 runas dela, árvore secundária, 2 runas dela e os fragmentos
+ *   de ataque, flex e defesa (11 ids, nessa ordem);
+ * - `keystone`: a runa principal;
+ * - `spells`: os dois feitiços, do menor id para o maior;
+ * - `core`: três itens completos que terminaram a partida juntos, do menor id para o maior;
+ * - `boots`: a bota;
+ * - `item`: um item completo.
+ */
+export const BUILD_OPTION_KINDS = [
+  "rune_page",
+  "keystone",
+  "spells",
+  "core",
+  "boots",
+  "item",
+] as const;
+
+export type BuildOptionKind = (typeof BUILD_OPTION_KINDS)[number];
+
+/**
+ * Opções de build mais usadas por um campeão numa posição, por patch e região. Vêm dos itens
+ * finais, runas e feitiços de `match_participants`, sem a timeline: não há ordem de compra nem
+ * itens iniciais. Como `champion_role_stats`, é recalculada inteira por (região, patch).
+ */
+export const championBuildOptions = pgTable(
+  "champion_build_options",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    region: text("region").notNull(),
+    patch: text("patch").notNull(),
+    role: text("role").notNull(),
+    championId: integer("champion_id").notNull(),
+    kind: text("kind").$type<BuildOptionKind>().notNull(),
+    /** Ids da opção, no formato do tipo (ver BUILD_OPTION_KINDS). */
+    ids: integer("ids").array().notNull(),
+    /** Jogos do campeão na posição com essa opção. Dividido pelos jogos da posição, dá a escolha. */
+    games: integer("games").notNull(),
+    wins: integer("wins").notNull(),
+    computedAt: timestamptz("computed_at").notNull().defaultNow(),
+  },
+  (table) => [
+    // O site lê por (região, patch, campeão) e a agregação apaga por (região, patch): os dois
+    // usam o começo deste índice.
+    uniqueIndex("champion_build_options_key_uidx").on(
+      table.region,
+      table.patch,
+      table.championId,
+      table.role,
+      table.kind,
+      table.ids,
+    ),
+    check(
+      "champion_build_options_kind_check",
+      sql`${table.kind} in ('rune_page', 'keystone', 'spells', 'core', 'boots', 'item')`,
     ),
   ],
 );

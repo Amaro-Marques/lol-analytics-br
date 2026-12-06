@@ -41,7 +41,7 @@ const participant = {
 };
 
 describe("migrações", () => {
-  it("criam as seis tabelas do modelo", async () => {
+  it("criam as sete tabelas do modelo", async () => {
     const { client } = await createTestDb();
 
     const result = await client.query<{ table_name: string }>(
@@ -49,6 +49,7 @@ describe("migrações", () => {
     );
 
     expect(result.rows.map((row) => row.table_name)).toEqual([
+      "champion_build_options",
       "champion_role_stats",
       "ingestion_state",
       "match_participants",

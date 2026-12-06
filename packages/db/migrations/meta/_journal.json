@@ -29,6 +29,13 @@
       "when": 1796449588786,
       "tag": "0003_rls_anon_revoke",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796538791280,
+      "tag": "0004_build_options",
+      "breakpoints": true
     }
   ]
 }
