@@ -1,0 +1,20 @@
+{
+  "name": "@lol/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Constantes (regiões, elos, roles) e validação de env compartilhadas.",
+  "exports": {
+    "./regions": "./src/regions.ts",
+    "./tiers": "./src/tiers.ts",
+    "./roles": "./src/roles.ts",
+    "./stats": "./src/stats.ts",
+    "./env": "./src/env.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

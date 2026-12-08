@@ -1,0 +1,292 @@
+import type { LeagueEntryDto } from "@lol/riot/schemas";
+import { RiotApiError } from "@lol/riot/errors";
+import { createTestDatabase } from "@lol/db/testing";
+import {
+  type Database,
+  findExistingMatchIds,
+  getLastFetchedAt,
+  MATCH_IDS_KIND,
+  saveMatch,
+} from "@lol/db/ingestion";
+import { describe, expect, it } from "vitest";
+import { DEFAULT_INGEST_CONFIG } from "../config";
+import type { IngestJob } from "./jobs";
+import {
+  type HandlerDeps,
+  handleMatch,
+  handleMatchIds,
+  handleSeed,
+  type IngestRiot,
+  tiersFrom,
+} from "./handlers";
+import { buildMatch, buildTimeline } from "./test-fixtures";
+import { players, playerRanks, matches, matchParticipants } from "@lol/db/schema";
+
+const HOUR_MS = 60 * 60 * 1000;
+const config = { ...DEFAULT_INGEST_CONFIG, seedPagesPerDivision: 2 };
+
+const unexpected = async (): Promise<never> => {
+  throw new Error("chamada à Riot não esperada neste teste");
+};
+
+function entry(puuid: string, leaguePoints: number, wins: number, losses: number): LeagueEntryDto {
+  return {
+    queueType: "RANKED_SOLO_5x5",
+    tier: "DIAMOND",
+    rank: "I",
+    leaguePoints,
+    wins,
+    losses,
+    puuid,
+  };
+}
+
+interface Harness {
+  readonly deps: HandlerDeps;
+  readonly db: Database;
+  readonly jobs: IngestJob[];
+  readonly clock: { current: Date };
+}
+
+async function harness(riot: Partial<IngestRiot>, minTier: HandlerDeps["minTier"] = "DIAMOND") {
+  const db = await createTestDatabase();
+  const jobs: IngestJob[] = [];
+  const clock = { current: new Date("2026-12-05T12:00:00Z") };
+  const deps: HandlerDeps = {
+    db,
+    riot: {
+      getLeagueEntries: unexpected,
+      getApexLeague: unexpected,
+      getMatchIds: unexpected,
+      getMatch: unexpected,
+      getMatchTimeline: async () => buildTimeline(),
+      ...riot,
+    } as IngestRiot,
+    enqueue: async (job) => {
+      jobs.push(job);
+    },
+    config,
+    minTier,
+    now: () => clock.current,
+    itemGroups: async () => null,
+  };
+  return { deps, db, jobs, clock } satisfies Harness;
+}
+
+describe("tiersFrom", () => {
+  it("inclui o elo mínimo e os acima dele", () => {
+    expect(tiersFrom("DIAMOND")).toEqual(["DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"]);
+  });
+});
+
+describe("handleSeed", () => {
+  it("semeia a ladder e as listas apex e enfileira a coleta de cada jogador", async () => {
+    const { deps, db, jobs } = await harness({
+      getLeagueEntries: async ({ division, page }) =>
+        division === "I" && page === 1
+          ? [
+              entry("s1", 50, 100, 90),
+              // Entrada sem puuid: contada e ignorada.
+              {
+                queueType: "RANKED_SOLO_5x5",
+                tier: "DIAMOND",
+                rank: "I",
+                leaguePoints: 10,
+                wins: 1,
+                losses: 2,
+              },
+            ]
+          : [],
+      getApexLeague: async ({ tier }) => ({
+        leagueId: "league",
+        tier: tier as "MASTER" | "GRANDMASTER" | "CHALLENGER",
+        queue: "RANKED_SOLO_5x5",
+        entries:
+          tier === "MASTER" ? [{ puuid: "s2", leaguePoints: 1500, wins: 10, losses: 5 }] : [],
+      }),
+    });
+
+    const result = await handleSeed(deps, "br1");
+
+    expect(result).toEqual({ players: 2, withoutPuuid: 1 });
+    const rows = await db.select().from(players);
+    expect(rows.map((row) => row.puuid).sort()).toEqual(["s1", "s2"]);
+    expect(rows.every((row) => row.discoveredDepth === 0)).toBe(true);
+    const ranks = await db.select().from(playerRanks);
+    expect(ranks.find((row) => row.puuid === "s1")).toMatchObject({
+      tier: "DIAMOND",
+      division: "I",
+    });
+    expect(ranks.find((row) => row.puuid === "s2")).toMatchObject({
+      tier: "MASTER",
+      division: null,
+    });
+    expect(jobs).toEqual([
+      { name: "match-ids", data: { region: "br1", puuid: "s1", depth: 0 } },
+      { name: "match-ids", data: { region: "br1", puuid: "s2", depth: 0 } },
+    ]);
+  });
+});
+
+describe("handleMatchIds", () => {
+  const matchRow = {
+    matchId: "BR1_1",
+    region: "br1",
+    queueId: 420,
+    patch: "16.23",
+    gameVersion: "16.23.1",
+    durationSeconds: 1800,
+    startedAt: new Date("2026-12-01T00:00:00Z"),
+    winnerTeamId: 100,
+  };
+
+  it("enfileira só as partidas que ainda não estão gravadas", async () => {
+    const calls: unknown[] = [];
+    const { deps, db, jobs } = await harness({
+      getMatchIds: async (args) => {
+        calls.push(args);
+        return ["BR1_1", "BR1_2"];
+      },
+    });
+    await saveMatch(db, matchRow, []);
+
+    const result = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(result).toEqual({ status: "queued", found: 2, queued: 1 });
+    expect(jobs).toEqual([{ name: "match", data: { region: "br1", matchId: "BR1_2", depth: 0 } }]);
+    expect(calls[0]).toMatchObject({ queue: 420, type: "ranked", priority: "ingest" });
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toEqual(deps.now());
+  });
+
+  it("não repete a busca antes do intervalo de atualização", async () => {
+    const calls: unknown[] = [];
+    const { deps, clock } = await harness({
+      getMatchIds: async (args) => {
+        calls.push(args);
+        return [];
+      },
+    });
+
+    await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+    const again = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+    expect(again).toEqual({ status: "fresh" });
+    expect(calls).toHaveLength(1);
+
+    clock.current = new Date(clock.current.getTime() + 7 * HOUR_MS);
+    await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("não expande jogadores acima da profundidade máxima", async () => {
+    const { deps } = await harness({});
+
+    const result = await handleMatchIds(deps, { region: "br1", puuid: "s9", depth: 2 });
+
+    expect(result).toEqual({ status: "too-deep" });
+  });
+});
+
+describe("handleMatch", () => {
+  it("grava a partida, marca os participantes como descobertos e expande os de profundidade 1", async () => {
+    let fetches = 0;
+    const { deps, db, jobs } = await harness({
+      getMatch: async () => {
+        fetches += 1;
+        return buildMatch();
+      },
+    });
+
+    const first = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 0 });
+    const second = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 0 });
+
+    expect(first).toEqual({ status: "saved", participants: 2, expanded: true });
+    expect(second).toEqual({ status: "exists" });
+    expect(fetches).toBe(1);
+    expect(await db.select().from(matches)).toHaveLength(1);
+    expect(await db.select().from(matchParticipants)).toHaveLength(2);
+    const rows = await db.select().from(players);
+    expect(rows.every((row) => row.discoveredDepth === 1)).toBe(true);
+    expect(jobs).toEqual([
+      { name: "match-ids", data: { region: "br1", puuid: "p1", depth: 1 } },
+      { name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } },
+    ]);
+  });
+
+  it("não expande partidas de profundidade 1, porque os participantes ficariam acima do limite", async () => {
+    const { deps, jobs } = await harness({
+      getMatch: async () => buildMatch({ matchId: "BR1_3000000002" }),
+    });
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000002", depth: 1 });
+
+    expect(result).toEqual({ status: "saved", participants: 2, expanded: false });
+    expect(jobs).toHaveLength(0);
+  });
+
+  it("trata 404 como partida inexistente, sem lançar erro", async () => {
+    const { deps, db } = await harness({
+      getMatch: async () => {
+        throw new RiotApiError(404, "/lol/match/v5/matches/BR1_9");
+      },
+    });
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_9", depth: 0 });
+
+    expect(result).toEqual({ status: "not-found" });
+    expect(await db.select().from(matches)).toHaveLength(0);
+  });
+
+  it("grava a ordem de habilidades lida da timeline", async () => {
+    const { deps, db } = await harness({
+      getMatch: async () => buildMatch(),
+      getMatchTimeline: async () =>
+        buildTimeline([
+          [1, 1],
+          [2, 3],
+          [1, 3],
+          [1, 2, "EVOLVE"],
+          [1, 4],
+        ]),
+    });
+
+    await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 0 });
+
+    const rows = await db
+      .select({ puuid: matchParticipants.puuid, skillOrder: matchParticipants.skillOrder })
+      .from(matchParticipants)
+      .orderBy(matchParticipants.puuid);
+    expect(rows).toEqual([
+      { puuid: "p1", skillOrder: "QER" },
+      { puuid: "p2", skillOrder: "E" },
+    ]);
+  });
+
+  it("sem timeline (404), grava a partida sem a ordem de habilidades", async () => {
+    const { deps, db } = await harness({
+      getMatch: async () => buildMatch(),
+      getMatchTimeline: async () => {
+        throw new RiotApiError(404, "/lol/match/v5/matches/BR1_3000000001/timeline");
+      },
+    });
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 1 });
+
+    expect(result).toEqual({ status: "saved", participants: 2, expanded: false });
+    const rows = await db
+      .select({ skillOrder: matchParticipants.skillOrder })
+      .from(matchParticipants);
+    expect(rows).toEqual([{ skillOrder: null }, { skillOrder: null }]);
+  });
+
+  it("recusa partidas fora da fila solo/duo sem gravar nada nem pedir a timeline", async () => {
+    const { deps, db } = await harness({
+      getMatch: async () => buildMatch({ queueId: 440 }),
+      getMatchTimeline: unexpected,
+    });
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 0 });
+
+    expect(result).toEqual({ status: "skipped", reason: "fila 440 fora do escopo" });
+    expect(await findExistingMatchIds(db, ["BR1_3000000001"])).toEqual(new Set());
+  });
+});

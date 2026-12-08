@@ -1,0 +1,106 @@
+import { createRiotClient } from "@lol/riot/client";
+import { createDb } from "@lol/db/client";
+import { parseServerEnv } from "@lol/shared/env";
+import { Redis } from "ioredis";
+import pino from "pino";
+
+import { createItemGroupsLoader } from "./aggregation/items";
+import { DEFAULT_INGEST_CONFIG } from "./config";
+import type { HandlerDeps } from "./ingestion/handlers";
+import { createMetrics } from "./metrics";
+import {
+  createEnqueue,
+  createIngestQueue,
+  scheduleAggregation,
+  scheduleSeeds,
+  startIngestWorker,
+} from "./queue";
+import { startReporter } from "./reporter";
+
+const logger = pino({ name: "worker", level: "info" });
+const REPORT_INTERVAL_MS = 60_000;
+
+/**
+ * Composição do worker: conexões, cliente Riot, fila, agendador de sementes e relatório. Um
+ * processo por ambiente, porque o rate limit do cliente Riot é controlado em memória.
+ */
+async function main(): Promise<void> {
+  const env = parseServerEnv(process.env);
+  const config = DEFAULT_INGEST_CONFIG;
+
+  const metrics = createMetrics();
+  const { db, close: closeDb } = createDb(env.DATABASE_URL);
+  const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const riot = createRiotClient({ apiKey: env.RIOT_API_KEY, onResponse: metrics.riotResponse });
+  const queue = createIngestQueue(connection);
+  const enqueue = createEnqueue(queue);
+
+  const deps: HandlerDeps = {
+    db,
+    riot,
+    enqueue,
+    config,
+    minTier: env.INGEST_MIN_TIER,
+    now: () => new Date(),
+    itemGroups: createItemGroupsLoader((patch, error) => {
+      logger.warn({ patch, err: error }, "Data Dragon indisponível; builds do patch mantidas");
+    }),
+  };
+
+  const worker = startIngestWorker({
+    connection,
+    deps,
+    concurrency: config.concurrency,
+    metrics,
+    logger,
+  });
+  await scheduleSeeds(queue, env.INGEST_REGIONS, config.seedIntervalMs);
+  await scheduleAggregation(queue, env.INGEST_REGIONS, config.aggregateIntervalMs);
+  // O agendador só cria o primeiro job após um intervalo: um job imediato deixa dados disponíveis
+  // logo após o boot.
+  for (const region of env.INGEST_REGIONS) {
+    await enqueue({ name: "seed", data: { region } });
+    await enqueue({ name: "aggregate", data: { region } });
+  }
+  const stopReporter = startReporter({
+    queue,
+    metrics,
+    logger,
+    intervalMs: REPORT_INTERVAL_MS,
+  });
+
+  logger.info(
+    {
+      regions: env.INGEST_REGIONS,
+      minTier: env.INGEST_MIN_TIER,
+      concurrency: config.concurrency,
+    },
+    "Worker de ingestão iniciado",
+  );
+
+  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+    logger.info({ signal }, "Encerrando o worker de ingestão");
+    stopReporter();
+    try {
+      // close() espera os jobs em andamento terminarem antes de fechar as conexões.
+      await worker.close();
+      await queue.close();
+      await connection.quit();
+      await closeDb();
+    } catch (error) {
+      logger.error({ err: error }, "Falha ao encerrar o worker");
+      process.exitCode = 1;
+    }
+  };
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      void shutdown(signal);
+    });
+  }
+}
+
+main().catch((error: unknown) => {
+  logger.fatal({ err: error }, "Falha ao iniciar o worker");
+  process.exitCode = 1;
+});

@@ -1,0 +1,1 @@
+ALTER TABLE "players" ADD COLUMN "discovered_depth" integer DEFAULT 0 NOT NULL;

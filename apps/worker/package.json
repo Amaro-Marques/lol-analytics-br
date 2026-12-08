@@ -1,0 +1,24 @@
+{
+  "name": "@lol/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Worker de ingestão (BullMQ): semente, ids e partidas da Riot API.",
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "backfill:skill-orders": "node --env-file-if-exists=../../.env --import tsx src/backfill-skill-orders.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lol/db": "workspace:*",
+    "@lol/riot": "workspace:*",
+    "@lol/shared": "workspace:*",
+    "bullmq": "^6.7.12",
+    "ioredis": "^6.1.1",
+    "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}

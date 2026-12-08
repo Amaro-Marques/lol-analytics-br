@@ -1,0 +1,92 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { RiotApiError } from "@lol/riot/errors";
+import { isRegionId, REGIONS, type RegionId } from "@lol/shared/regions";
+import { ProfilePageLoading } from "@/components/page-loading";
+import { ProfileView } from "@/components/profile-view";
+import { StatusPanel } from "@/components/status-panel";
+import { loadChampionIndex, profileIconUrl, type ChampionInfo } from "@/lib/ddragon";
+import { isLiveGameEnabled } from "@/lib/live-game";
+import { decodeRiotIdSegment, loadProfile, parseRiotId, type Profile } from "@/lib/profile";
+import { riotFailure } from "@/lib/riot-failure";
+
+export const dynamic = "force-dynamic";
+
+interface ProfilePageProps {
+  readonly params: Promise<{
+    readonly region: string;
+    readonly gameName: string;
+    readonly tagLine: string;
+  }>;
+}
+
+export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
+  const { gameName, tagLine } = await params;
+  const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
+  return {
+    title: riotId
+      ? `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
+      : "Invocador | LoL Analytics BR",
+  };
+}
+
+export default async function ProfilePage({ params }: ProfilePageProps) {
+  const { region: regionParam, gameName, tagLine } = await params;
+  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
+  const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
+  if (region === null || riotId === null) notFound();
+
+  return (
+    <Suspense fallback={<ProfilePageLoading gameName={riotId.gameName} tagLine={riotId.tagLine} />}>
+      <ProfileContent region={region} gameName={riotId.gameName} tagLine={riotId.tagLine} />
+    </Suspense>
+  );
+}
+
+async function ProfileContent({
+  region,
+  gameName,
+  tagLine,
+}: {
+  readonly region: RegionId;
+  readonly gameName: string;
+  readonly tagLine: string;
+}) {
+  let profile: Profile;
+  try {
+    profile = await loadProfile(region, gameName, tagLine);
+  } catch (error) {
+    // Conta inexistente vira 404. Qualquer outra falha mostra o aviso e vai para o log do servidor.
+    if (error instanceof RiotApiError && error.status === 404) notFound();
+    console.error("Falha ao carregar o perfil", { region, status: errorStatus(error), error });
+    const failure = riotFailure(error);
+    return <StatusPanel title={failure.title} detail={failure.detail} alert />;
+  }
+
+  // Os nomes dos campeões vêm do Data Dragon da versão mais recente das partidas listadas.
+  const patch = profile.recent[0]?.patch;
+  const [champions, iconUrl] = await Promise.all([
+    patch === undefined
+      ? Promise.resolve<ReadonlyMap<number, ChampionInfo>>(new Map())
+      : loadChampionIndex(patch),
+    profileIconUrl(profile.profileIconId),
+  ]);
+
+  const liveGameHref = isLiveGameEnabled()
+    ? `/invocador/${region}/${encodeURIComponent(profile.riotId.gameName)}/${encodeURIComponent(profile.riotId.tagLine)}/ao-vivo`
+    : undefined;
+
+  return (
+    <ProfileView
+      profile={profile}
+      champions={champions}
+      iconUrl={iconUrl}
+      liveGameHref={liveGameHref}
+    />
+  );
+}
+
+function errorStatus(error: unknown): number | null {
+  return error instanceof RiotApiError ? error.status : null;
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@lol/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Schema Drizzle, migrations e consultas do Postgres.",
+  "exports": {
+    "./schema": "./src/schema.ts",
+    "./ingestion": "./src/ingestion.ts",
+    "./aggregation": "./src/aggregation.ts",
+    "./client": "./src/client.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=../../.env scripts/migrate.mjs"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^4.2.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "drizzle-kit": "^0.31.11"
+  }
+}

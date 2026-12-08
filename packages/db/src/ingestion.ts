@@ -1,0 +1,197 @@
+/**
+ * Consultas da ingestão. Todas são idempotentes: rodar de novo o mesmo trabalho não duplica
+ * partidas, participantes, jogadores nem ranks.
+ */
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import type * as schema from "./schema";
+import { ingestionState, matchParticipants, matches, playerRanks, players } from "./schema";
+
+/** Conexão de runtime (postgres-js) ou de teste (PGlite), com o mesmo schema. */
+export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
+
+export type MatchInsert = typeof matches.$inferInsert;
+export type ParticipantInsert = typeof matchParticipants.$inferInsert;
+export type PlayerInsert = typeof players.$inferInsert;
+export type RankInsert = typeof playerRanks.$inferInsert;
+
+/** Tipo de trabalho registrado em `ingestion_state` para a última coleta de ids de um jogador. */
+export const MATCH_IDS_KIND = "match_ids";
+
+/**
+ * Cadastra jogadores. Se o puuid já existe, mantém a menor profundidade: um jogador semente
+ * (profundidade 0) nunca vira descoberto só porque apareceu numa partida antes.
+ *
+ * As linhas são enviadas ordenadas por puuid. Dois inserts concorrentes com jogadores em comum
+ * travam as linhas sempre na mesma ordem, então não formam ciclo de lock (deadlock).
+ */
+export async function upsertPlayers(db: Database, rows: readonly PlayerInsert[]): Promise<void> {
+  const unique = new Map<string, PlayerInsert>();
+  for (const row of rows) {
+    const current = unique.get(row.puuid);
+    if (current === undefined || (row.discoveredDepth ?? 0) < (current.discoveredDepth ?? 0)) {
+      unique.set(row.puuid, row);
+    }
+  }
+  if (unique.size === 0) return;
+
+  await db
+    .insert(players)
+    .values([...unique.values()].sort(byPuuid))
+    .onConflictDoUpdate({
+      target: players.puuid,
+      set: { discoveredDepth: sql`least(${players.discoveredDepth}, excluded.discovered_depth)` },
+    });
+}
+
+/** Grava ou atualiza o rank de um jogador numa fila. */
+export async function upsertRanks(db: Database, rows: readonly RankInsert[]): Promise<void> {
+  const unique = new Map<string, RankInsert>();
+  for (const row of rows) unique.set(`${row.puuid}|${row.queue}`, row);
+  if (unique.size === 0) return;
+
+  await db
+    .insert(playerRanks)
+    .values([...unique.values()])
+    .onConflictDoUpdate({
+      target: [playerRanks.puuid, playerRanks.queue],
+      set: {
+        region: sql`excluded.region`,
+        tier: sql`excluded.tier`,
+        division: sql`excluded.division`,
+        lp: sql`excluded.lp`,
+        wins: sql`excluded.wins`,
+        losses: sql`excluded.losses`,
+        updatedAt: sql`now()`,
+      },
+    });
+}
+
+/**
+ * Grava a partida, os participantes e os jogadores numa transação. Retorna `false` se a partida
+ * já existia, sem tocar em participantes nem em jogadores.
+ *
+ * Os jogadores entram na mesma transação: se a gravação deles falhar, a partida também é desfeita.
+ * Assim a nova tentativa do job grava tudo de novo, em vez de achar a partida já gravada e pular
+ * os jogadores.
+ */
+export async function saveMatch(
+  db: Database,
+  match: MatchInsert,
+  participants: readonly ParticipantInsert[],
+  playerRows: readonly PlayerInsert[] = [],
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(matches)
+      .values(match)
+      .onConflictDoNothing()
+      .returning({ matchId: matches.matchId });
+    if (inserted.length === 0) return false;
+
+    if (participants.length > 0) {
+      await tx
+        .insert(matchParticipants)
+        .values([...participants])
+        .onConflictDoNothing();
+    }
+    await upsertPlayers(tx, playerRows);
+    return true;
+  });
+}
+
+function byPuuid(a: PlayerInsert, b: PlayerInsert): number {
+  if (a.puuid === b.puuid) return 0;
+  return a.puuid < b.puuid ? -1 : 1;
+}
+
+/** Devolve, entre os ids informados, os que já estão gravados. */
+export async function findExistingMatchIds(
+  db: Database,
+  matchIds: readonly string[],
+): Promise<Set<string>> {
+  if (matchIds.length === 0) return new Set();
+
+  const rows = await db
+    .select({ matchId: matches.matchId })
+    .from(matches)
+    .where(inArray(matches.matchId, [...matchIds]));
+  return new Set(rows.map((row) => row.matchId));
+}
+
+/**
+ * Partidas da região com algum participante ainda sem ordem de habilidades, das mais novas para
+ * as mais antigas. Usado pelo backfill da timeline.
+ */
+export async function findMatchesWithoutSkillOrder(
+  db: Database,
+  region: string,
+): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ matchId: matchParticipants.matchId })
+    .from(matchParticipants)
+    .where(and(eq(matchParticipants.region, region), isNull(matchParticipants.skillOrder)))
+    .orderBy(desc(matchParticipants.matchId));
+  return rows.map((row) => row.matchId);
+}
+
+/**
+ * Grava a ordem de habilidades dos participantes de uma partida já salva, num só UPDATE.
+ * `orders` vai de puuid para a ordem em letras ("QWEQ..."); puuid fora da partida é ignorado.
+ */
+export async function saveSkillOrders(
+  db: Database,
+  matchId: string,
+  orders: ReadonlyMap<string, string>,
+): Promise<void> {
+  if (orders.size === 0) return;
+
+  const values = sql.join(
+    [...orders].map(([puuid, order]) => sql`(${puuid}::text, ${order}::text)`),
+    sql`, `,
+  );
+  await db.execute(sql`
+    update match_participants as participant
+    set skill_order = incoming.skill_order
+    from (values ${values}) as incoming (puuid, skill_order)
+    where participant.match_id = ${matchId} and participant.puuid = incoming.puuid
+  `);
+}
+
+/** Quando a região/escopo foi coletado pela última vez, ou `null` se nunca foi. */
+export async function getLastFetchedAt(
+  db: Database,
+  region: string,
+  kind: string,
+  scope: string,
+): Promise<Date | null> {
+  const rows = await db
+    .select({ updatedAt: ingestionState.updatedAt })
+    .from(ingestionState)
+    .where(
+      and(
+        eq(ingestionState.region, region),
+        eq(ingestionState.kind, kind),
+        eq(ingestionState.scope, scope),
+      ),
+    )
+    .limit(1);
+  return rows[0]?.updatedAt ?? null;
+}
+
+/** Registra que a região/escopo foi coletado em `at`. */
+export async function markFetched(
+  db: Database,
+  region: string,
+  kind: string,
+  scope: string,
+  at: Date,
+): Promise<void> {
+  await db
+    .insert(ingestionState)
+    .values({ region, kind, scope, updatedAt: at })
+    .onConflictDoUpdate({
+      target: [ingestionState.region, ingestionState.kind, ingestionState.scope],
+      set: { updatedAt: at },
+    });
+}

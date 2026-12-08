@@ -1,0 +1,93 @@
+import { ENABLED_REGION_IDS, REGIONS } from "@lol/shared/regions";
+import { fieldClass, primaryButtonClass } from "./ui";
+
+/** Para onde a busca leva: o perfil ou a partida ao vivo do Riot ID. */
+export type SearchDestination = "perfil" | "ao-vivo";
+
+interface RiotIdSearchProps {
+  /** `bar` cabe na barra superior; `hero` é a busca grande da home e da página ao vivo. */
+  readonly variant: "bar" | "hero";
+  readonly destination?: SearchDestination;
+  /** Id único na página, para ligar rótulos e dica. */
+  readonly id: string;
+  /** Valor digitado, para a página de erro devolver o que a pessoa escreveu. */
+  readonly defaultRiotId?: string;
+  /** Região já escolhida. Precisa ser uma opção da lista. */
+  readonly defaultRegion?: string;
+}
+
+/**
+ * Busca por Riot ID. É um formulário GET comum para /busca: funciona sem JavaScript, e a página de
+ * busca valida e redireciona.
+ */
+export function RiotIdSearch({
+  variant,
+  destination = "perfil",
+  id,
+  defaultRiotId,
+  defaultRegion = "br1",
+}: RiotIdSearchProps) {
+  const hero = variant === "hero";
+  const hintId = `${id}-dica`;
+
+  return (
+    <form
+      action="/busca"
+      method="get"
+      role="search"
+      aria-label={destination === "ao-vivo" ? "Buscar partida ao vivo" : "Buscar invocador"}
+      className={hero ? "flex flex-col gap-3" : "flex w-full items-center gap-2"}
+    >
+      {destination === "ao-vivo" ? <input type="hidden" name="destino" value="ao-vivo" /> : null}
+
+      <div className={hero ? "flex flex-col gap-3 sm:flex-row" : "flex w-full items-center gap-2"}>
+        <label htmlFor={`${id}-riot-id`} className="sr-only">
+          Riot ID
+        </label>
+        <input
+          id={`${id}-riot-id`}
+          name="riotId"
+          placeholder="Riot ID, ex.: Nome#BR1…"
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          enterKeyHint="search"
+          spellCheck={false}
+          required
+          defaultValue={defaultRiotId}
+          aria-describedby={hero ? hintId : undefined}
+          className={`${fieldClass} min-w-0 flex-1 ${hero ? "h-13 px-4 text-lg" : "h-9 px-3 text-sm"}`}
+        />
+
+        <label htmlFor={`${id}-regiao`} className="sr-only">
+          Região
+        </label>
+        <select
+          id={`${id}-regiao`}
+          name="region"
+          defaultValue={defaultRegion}
+          className={`${fieldClass} ${hero ? "h-13 px-3 text-base sm:w-44" : "h-9 px-2 text-sm"}`}
+        >
+          {ENABLED_REGION_IDS.map((regionId) => (
+            <option key={regionId} value={regionId}>
+              {hero ? REGIONS[regionId].label : regionId.toUpperCase()}
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="submit"
+          className={`${primaryButtonClass} ${hero ? "h-13 px-7 text-base" : "h-9 px-3 text-sm"}`}
+        >
+          {hero ? (destination === "ao-vivo" ? "Ver partida" : "Buscar") : "Buscar"}
+        </button>
+      </div>
+
+      {hero ? (
+        <p id={hintId} className="text-sm text-mist">
+          Use o Riot ID completo, com a tag depois do #.
+        </p>
+      ) : null}
+    </form>
+  );
+}

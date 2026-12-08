@@ -1,0 +1,131 @@
+import { Queue, UnrecoverableError, Worker } from "bullmq";
+import type { Redis } from "ioredis";
+import type { Logger } from "pino";
+import type { RegionId } from "@lol/shared/regions";
+import type { HandlerDeps } from "./ingestion/handlers";
+import type { IngestJob } from "./ingestion/jobs";
+import { jobIdFor } from "./ingestion/jobs";
+import { isPermanentError, runIngestJob } from "./ingestion/run";
+import type { Metrics } from "./metrics";
+
+export const INGEST_QUEUE = "ingest";
+
+/** Cada job guarda o `IngestJob` inteiro: o processador trata a união sem casts. */
+export type IngestQueue = Queue<IngestJob, void, string>;
+
+const ATTEMPTS = 3;
+const BACKOFF_MS = 5_000;
+/** Jobs que falharam ficam este tempo. Enquanto existirem, o mesmo jobId não é reenfileirado. */
+const FAILED_KEEP_SECONDS = 24 * 60 * 60;
+
+export function createIngestQueue(connection: Redis): IngestQueue {
+  return new Queue<IngestJob, void, string>(INGEST_QUEUE, {
+    connection,
+    defaultJobOptions: {
+      attempts: ATTEMPTS,
+      backoff: { type: "exponential", delay: BACKOFF_MS },
+      removeOnComplete: true,
+      removeOnFail: { age: FAILED_KEEP_SECONDS },
+    },
+  });
+}
+
+/** Enfileira um passo do pipeline. Se o jobId já está na fila, o BullMQ ignora a duplicata. */
+export function createEnqueue(queue: IngestQueue): (job: IngestJob) => Promise<void> {
+  return async (job) => {
+    await queue.add(job.name, job, { jobId: jobIdFor(job) });
+  };
+}
+
+/**
+ * Um agendador por região, que cria o job a cada `everyMs`. O upsert mantém um único agendador
+ * por região, mesmo quando o worker reinicia.
+ */
+async function scheduleEachRegion(
+  queue: IngestQueue,
+  regions: readonly RegionId[],
+  everyMs: number,
+  toJob: (region: RegionId) => IngestJob,
+): Promise<void> {
+  for (const region of regions) {
+    const job = toJob(region);
+    await queue.upsertJobScheduler(
+      `${job.name}-${region}`,
+      { every: everyMs },
+      { name: job.name, data: job },
+    );
+  }
+}
+
+/** Semente (LEAGUE-V4) por região. */
+export function scheduleSeeds(
+  queue: IngestQueue,
+  regions: readonly RegionId[],
+  everyMs: number,
+): Promise<void> {
+  return scheduleEachRegion(queue, regions, everyMs, (region): IngestJob => ({
+    name: "seed",
+    data: { region },
+  }));
+}
+
+/** Agregação por patch, por região. */
+export function scheduleAggregation(
+  queue: IngestQueue,
+  regions: readonly RegionId[],
+  everyMs: number,
+): Promise<void> {
+  return scheduleEachRegion(queue, regions, everyMs, (region): IngestJob => ({
+    name: "aggregate",
+    data: { region },
+  }));
+}
+
+export interface IngestWorkerOptions {
+  readonly connection: Redis;
+  readonly deps: HandlerDeps;
+  readonly concurrency: number;
+  readonly metrics: Metrics;
+  readonly logger: Logger;
+}
+
+/**
+ * Processa a fila `ingest`. Erros definitivos viram `UnrecoverableError` (sem nova tentativa);
+ * os demais voltam para a fila com backoff exponencial.
+ */
+export function startIngestWorker(options: IngestWorkerOptions): Worker<IngestJob, void, string> {
+  const { connection, deps, concurrency, metrics, logger } = options;
+
+  const worker = new Worker<IngestJob, void, string>(
+    INGEST_QUEUE,
+    async (job) => {
+      try {
+        await runIngestJob(deps, job.data);
+      } catch (error) {
+        if (isPermanentError(error)) throw new UnrecoverableError(messageOf(error));
+        throw error;
+      }
+    },
+    { connection, concurrency },
+  );
+
+  worker.on("completed", () => {
+    metrics.jobCompleted();
+  });
+  worker.on("failed", (job, error) => {
+    metrics.jobFailed();
+    logger.warn(
+      { job: job?.name, jobId: job?.id, attempt: job?.attemptsMade, err: error.message },
+      "Tentativa de job falhou",
+    );
+  });
+  worker.on("error", (error) => {
+    logger.error({ err: error }, "Erro no worker da ingestão");
+  });
+
+  return worker;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

@@ -1,0 +1,110 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { RiotApiError } from "@lol/riot/errors";
+import { isRegionId, REGIONS, type RegionId } from "@lol/shared/regions";
+import { LiveGameLoading, LiveGameView } from "@/components/live-game-view";
+import { StatusPanel } from "@/components/status-panel";
+import { linkClass, mainBaseClass, pageTitleClass } from "@/components/ui";
+import { isLiveGameEnabled, resolveAccount, type ResolvedAccount } from "@/lib/live-game";
+import { decodeRiotIdSegment, parseRiotId, type RiotIdParts } from "@/lib/profile";
+import { riotFailure } from "@/lib/riot-failure";
+
+export const dynamic = "force-dynamic";
+
+interface LiveGamePageProps {
+  readonly params: Promise<{
+    readonly region: string;
+    readonly gameName: string;
+    readonly tagLine: string;
+  }>;
+}
+
+export async function generateMetadata({ params }: LiveGamePageProps): Promise<Metadata> {
+  const { gameName, tagLine } = await params;
+  const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
+  return {
+    title: riotId
+      ? `Partida de ${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
+      : "Partida ao vivo | LoL Analytics BR",
+  };
+}
+
+/** Partida ao vivo de um Riot ID. Fica desligada enquanto a chave for de desenvolvimento. */
+export default async function LiveGamePage({ params }: LiveGamePageProps) {
+  if (!isLiveGameEnabled()) notFound();
+
+  const { region: regionParam, gameName, tagLine } = await params;
+  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
+  const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
+  if (region === null || riotId === null) notFound();
+
+  return (
+    <Suspense fallback={<LivePageLoading region={region} riotId={riotId} />}>
+      <LiveGameContent region={region} riotId={riotId} />
+    </Suspense>
+  );
+}
+
+function LivePageLoading({
+  region,
+  riotId,
+}: {
+  readonly region: RegionId;
+  readonly riotId: RiotIdParts;
+}) {
+  return (
+    <main id="conteudo" aria-busy="true" className={`${mainBaseClass} gap-5`}>
+      <header>
+        <p className="text-sm text-mist">Partida ao vivo, {REGIONS[region].label}</p>
+        <h1 className={`${pageTitleClass} mt-1`} translate="no">
+          {riotId.gameName}
+          <span className="text-mist">#{riotId.tagLine}</span>
+        </h1>
+      </header>
+      <LiveGameLoading />
+    </main>
+  );
+}
+
+async function LiveGameContent({
+  region,
+  riotId,
+}: {
+  readonly region: RegionId;
+  readonly riotId: RiotIdParts;
+}) {
+  let account: ResolvedAccount;
+  try {
+    account = await resolveAccount(region, riotId.gameName, riotId.tagLine);
+  } catch (error) {
+    if (error instanceof RiotApiError && error.status === 404) notFound();
+    console.error("Falha ao resolver o Riot ID da partida ao vivo", { region, error });
+    const failure = riotFailure(error);
+    return <StatusPanel title={failure.title} detail={failure.detail} alert />;
+  }
+
+  const profileHref = `/invocador/${region}/${encodeURIComponent(account.riotId.gameName)}/${encodeURIComponent(account.riotId.tagLine)}`;
+
+  return (
+    <main id="conteudo" className={`${mainBaseClass} gap-5`}>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div>
+          <p className="text-sm text-mist">Partida ao vivo, {REGIONS[region].label}</p>
+          <h1 className={`${pageTitleClass} mt-1`} translate="no">
+            {account.riotId.gameName}
+            <span className="text-mist">#{account.riotId.tagLine}</span>
+          </h1>
+        </div>
+        <Link href={profileHref} className={linkClass}>
+          Ver perfil
+        </Link>
+      </header>
+
+      <Suspense fallback={<LiveGameLoading />}>
+        <LiveGameView region={region} puuid={account.puuid} profileHref={profileHref} />
+      </Suspense>
+    </main>
+  );
+}

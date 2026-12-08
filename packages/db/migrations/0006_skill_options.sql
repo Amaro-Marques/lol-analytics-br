@@ -1,0 +1,2 @@
+ALTER TABLE "champion_build_options" DROP CONSTRAINT "champion_build_options_kind_check";--> statement-breakpoint
+ALTER TABLE "champion_build_options" ADD CONSTRAINT "champion_build_options_kind_check" CHECK ("champion_build_options"."kind" in ('build', 'rune_page', 'spells', 'boots', 'item', 'skill_order', 'skill_max'));

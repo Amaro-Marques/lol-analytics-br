@@ -1,0 +1,12 @@
+node_modules
+.next
+dist
+coverage
+pnpm-lock.yaml
+# Skills vendorizadas e documento-fonte do projeto: não reformatar.
+.agents
+.claude
+skills-lock.json
+docs/PROMPT.md
+# Gerado pelo drizzle-kit (SQL e JSON de metadados): não reformatar.
+packages/db/migrations

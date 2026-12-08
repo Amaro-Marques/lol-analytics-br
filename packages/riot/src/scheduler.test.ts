@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RequestScheduler } from "./scheduler";
+
+describe("RequestScheduler", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("concede chamadas de usuário antes de ingestão que chegou antes", async () => {
+    const scheduler = new RequestScheduler();
+    scheduler.observeAppLimit("br1", [{ limit: 1, seconds: 1 }]);
+    const granted: string[] = [];
+    const track = (label: string, priority: "user" | "ingest") =>
+      void scheduler
+        .acquire({ region: "br1", method: "match-v5/ids", priority })
+        .then(() => granted.push(label));
+
+    track("ingest-1", "ingest");
+    track("ingest-2", "ingest");
+    track("user", "user");
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(granted).toEqual(["ingest-1"]);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(granted).toEqual(["ingest-1", "user"]);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(granted).toEqual(["ingest-1", "user", "ingest-2"]);
+  });
+
+  it("um método bloqueado não segura chamadas de outro método", async () => {
+    const scheduler = new RequestScheduler();
+    scheduler.blockMethod("br1", "match-v5/match", Date.now() + 60_000);
+    const granted: string[] = [];
+
+    void scheduler
+      .acquire({ region: "br1", method: "match-v5/match", priority: "user" })
+      .then(() => granted.push("bloqueado"));
+    void scheduler
+      .acquire({ region: "br1", method: "summoner-v4/by-puuid", priority: "ingest" })
+      .then(() => granted.push("livre"));
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(granted).toEqual(["livre"]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(granted).toEqual(["livre", "bloqueado"]);
+  });
+
+  it("limita cada região separadamente", async () => {
+    const scheduler = new RequestScheduler();
+    scheduler.observeAppLimit("br1", [{ limit: 1, seconds: 1 }]);
+    const granted: string[] = [];
+
+    void scheduler
+      .acquire({ region: "br1", method: "m", priority: "ingest" })
+      .then(() => granted.push("br1-1"));
+    void scheduler
+      .acquire({ region: "br1", method: "m", priority: "ingest" })
+      .then(() => granted.push("br1-2"));
+    void scheduler
+      .acquire({ region: "kr", method: "m", priority: "ingest" })
+      .then(() => granted.push("kr-1"));
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(granted).toEqual(["br1-1", "kr-1"]);
+  });
+});

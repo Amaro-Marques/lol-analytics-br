@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@theme {
+  /*
+   * Superfícies frias em azul-noite, com o dourado do cliente como marca. As cores de status
+   * (bom, ruim, neutro) e de time seguem o jogo: azul à esquerda, vermelho à direita.
+   * Texto principal e secundário passam de 4.5:1 sobre ink, panel e raised.
+   */
+  --color-ink: #0b0e14;
+  --color-panel: #121722;
+  --color-raised: #1a2130;
+  --color-line: #252e3f;
+  --color-parchment: #e6e9ef;
+  --color-mist: #8f9aac;
+  --color-gold: #c8aa6e;
+  --color-gold-soft: #dcc293;
+
+  --color-good: #3fcf8e;
+  --color-bad: #f2646f;
+  --color-neutral: #9db2d8;
+
+  --color-team-blue: #4f8fff;
+  --color-team-red: #ff5c63;
+
+  --color-physical: #f39b4a;
+  --color-magic: #9a86ff;
+
+  --color-tier-iron: #8d8a87;
+  --color-tier-bronze: #c08463;
+  --color-tier-silver: #aeb9c7;
+  --color-tier-gold: #e6bd5f;
+  --color-tier-platinum: #4fc6b4;
+  --color-tier-emerald: #34c47a;
+  --color-tier-diamond: #7b97ff;
+  --color-tier-master: #bf74f3;
+  --color-tier-grandmaster: #f05a5a;
+  --color-tier-challenger: #f6cf7c;
+
+  --font-sans: var(--font-barlow), ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-barlow-condensed), var(--font-barlow), ui-sans-serif, sans-serif;
+
+  --animate-live: live-pulse 1.8s ease-in-out infinite;
+
+  @keyframes live-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+}
+
+:root {
+  color-scheme: dark;
+}
+
+/* A barra superior fica presa ao topo a partir de 640px: o foco por teclado não pode ir para trás dela. */
+@media (min-width: 40rem) {
+  html {
+    scroll-padding-top: 4.5rem;
+  }
+}
+
+a,
+button,
+input,
+select {
+  touch-action: manipulation;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-live {
+    animation: none;
+  }
+}
