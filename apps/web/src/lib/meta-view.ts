@@ -29,6 +29,12 @@ export const ROLE_LABELS: Readonly<Record<string, string>> = {
   UTILITY: "Suporte",
 };
 
+/** Cabeçalho da coluna do limite inferior na tier list. */
+export const TIER_FLOOR_LABEL = "Piso";
+
+/** Tooltip (atributo title) da coluna Piso. O texto é o que o leitor vê ao passar o mouse. */
+export const TIER_FLOOR_TOOLTIP = "menor taxa de vitória ainda compatível com os jogos, a 95%";
+
 /**
  * Ordena para a tier list: as combinações com limite de Wilson vêm primeiro, do maior para o
  * menor. Depois vêm as de amostra abaixo do mínimo, das com mais jogos para as com menos.

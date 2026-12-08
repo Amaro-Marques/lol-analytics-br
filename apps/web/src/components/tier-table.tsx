@@ -1,7 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ChampionInfo } from "@/lib/ddragon";
-import { formatPercent, formatWilson, type TieredRow } from "@/lib/meta-view";
+import {
+  formatPercent,
+  formatWilson,
+  TIER_FLOOR_LABEL,
+  TIER_FLOOR_TOOLTIP,
+  type TieredRow,
+} from "@/lib/meta-view";
 import { championHref } from "@/lib/meta-routes";
 import { RateBar, TierBadge } from "./meta-ui";
 import { focusRing, panelClass } from "./ui";
@@ -29,7 +35,7 @@ export function TierTable({ role, roleLabel, rows, champions, minSampleGames }: 
     <div className={`${panelClass} overflow-x-auto`}>
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">
-          Tier list de {roleLabel}, ordenada pelo limite inferior de Wilson
+          Tier list de {roleLabel}, ordenada pelo piso ({TIER_FLOOR_TOOLTIP})
         </caption>
         <thead className="border-b border-line bg-raised/40 text-xs text-mist">
           <tr>
@@ -51,9 +57,13 @@ export function TierTable({ role, roleLabel, rows, champions, minSampleGames }: 
             <th scope="col" className={`${thClass} hidden text-right md:table-cell`}>
               Jogos
             </th>
-            <th scope="col" className={`${thClass} hidden text-right lg:table-cell`}>
-              <abbr title="Limite inferior de Wilson (95%)" className="no-underline">
-                Wilson
+            <th
+              scope="col"
+              aria-label={`${TIER_FLOOR_LABEL}: ${TIER_FLOOR_TOOLTIP}`}
+              className={`${thClass} hidden text-right lg:table-cell`}
+            >
+              <abbr title={TIER_FLOOR_TOOLTIP} className="no-underline">
+                {TIER_FLOOR_LABEL}
               </abbr>
             </th>
           </tr>
