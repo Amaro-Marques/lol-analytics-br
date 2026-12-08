@@ -22,14 +22,16 @@ export type IngestJob =
  * A semente não tem chave: o agendador a dispara periodicamente.
  *
  * Separador `|`: o BullMQ recusa `:` em jobId, exceto no formato legado de repetição (ver
- * docs/DECISIONS.md, 015).
+ * docs/DECISIONS.md, 016). A coleta de ids inclui a profundidade (029): o mesmo jogador em
+ * outro nível é outro trabalho. A partida não inclui, porque o detalhe é o mesmo em qualquer
+ * nível e a deduplicação evita buscá-lo duas vezes.
  */
 export function jobIdFor(job: IngestJob): string | undefined {
   switch (job.name) {
     case "seed":
       return undefined;
     case "match-ids":
-      return `match-ids|${job.data.region}|${job.data.puuid}`;
+      return `match-ids|${job.data.region}|${job.data.puuid}|${job.data.depth}`;
     case "match":
       return `match|${job.data.region}|${job.data.matchId}`;
     case "aggregate":

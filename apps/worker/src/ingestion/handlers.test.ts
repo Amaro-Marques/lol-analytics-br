@@ -19,6 +19,7 @@ import {
   type IngestRiot,
   tiersFrom,
 } from "./handlers";
+import { mapMatch } from "./map-match";
 import { buildMatch, buildTimeline } from "./test-fixtures";
 import { players, playerRanks, matches, matchParticipants } from "@lol/db/schema";
 
@@ -158,6 +159,47 @@ describe("handleMatchIds", () => {
     expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toEqual(deps.now());
   });
 
+  it("só grava o marco depois que a fila aceita as partidas", async () => {
+    const { deps, db, jobs } = await harness({
+      getMatchIds: async () => ["BR1_2", "BR1_3"],
+    });
+    const markedDuringEnqueue: Array<Date | null> = [];
+    const ordering: HandlerDeps = {
+      ...deps,
+      enqueue: async (job) => {
+        markedDuringEnqueue.push(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1"));
+        jobs.push(job);
+      },
+    };
+
+    const result = await handleMatchIds(ordering, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(result).toEqual({ status: "queued", found: 2, queued: 2 });
+    expect(markedDuringEnqueue).toEqual([null, null]);
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toEqual(deps.now());
+  });
+
+  it("não grava o marco quando o enfileiramento falha", async () => {
+    const { deps, db, jobs } = await harness({
+      getMatchIds: async () => ["BR1_2", "BR1_3"],
+    });
+    let calls = 0;
+    const failing: HandlerDeps = {
+      ...deps,
+      enqueue: async (job) => {
+        calls += 1;
+        if (calls === 2) throw new Error("fila recusou o job");
+        jobs.push(job);
+      },
+    };
+
+    await expect(handleMatchIds(failing, { region: "br1", puuid: "s1", depth: 0 })).rejects.toThrow(
+      "fila recusou o job",
+    );
+    expect(jobs).toHaveLength(1);
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toBeNull();
+  });
+
   it("não repete a busca antes do intervalo de atualização", async () => {
     const calls: unknown[] = [];
     const { deps, clock } = await harness({
@@ -206,10 +248,43 @@ describe("handleMatch", () => {
     expect(await db.select().from(matchParticipants)).toHaveLength(2);
     const rows = await db.select().from(players);
     expect(rows.every((row) => row.discoveredDepth === 1)).toBe(true);
+    // A segunda passagem também enfileira: a fila real deduplica pelo jobId.
+    expect(jobs).toEqual([
+      { name: "match-ids", data: { region: "br1", puuid: "p1", depth: 1 } },
+      { name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } },
+      { name: "match-ids", data: { region: "br1", puuid: "p1", depth: 1 } },
+      { name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } },
+    ]);
+  });
+
+  it("expande os participantes de uma partida que já está no banco, sem buscar a Riot de novo", async () => {
+    const { deps, db, jobs } = await harness({
+      getMatch: unexpected,
+      getMatchTimeline: unexpected,
+    });
+    const mapped = mapMatch(buildMatch(), "br1");
+    if (!mapped.ok) throw new Error(mapped.reason);
+    await saveMatch(db, mapped.value.match, mapped.value.participants);
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 0 });
+
+    expect(result).toEqual({ status: "exists" });
     expect(jobs).toEqual([
       { name: "match-ids", data: { region: "br1", puuid: "p1", depth: 1 } },
       { name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } },
     ]);
+  });
+
+  it("não expande uma partida já gravada quando os participantes passariam da profundidade máxima", async () => {
+    const { deps, db, jobs } = await harness({ getMatch: unexpected });
+    const mapped = mapMatch(buildMatch(), "br1");
+    if (!mapped.ok) throw new Error(mapped.reason);
+    await saveMatch(db, mapped.value.match, mapped.value.participants);
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 1 });
+
+    expect(result).toEqual({ status: "exists" });
+    expect(jobs).toHaveLength(0);
   });
 
   it("não expande partidas de profundidade 1, porque os participantes ficariam acima do limite", async () => {

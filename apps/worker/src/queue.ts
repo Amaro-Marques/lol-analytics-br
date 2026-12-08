@@ -15,8 +15,12 @@ export type IngestQueue = Queue<IngestJob, void, string>;
 
 const ATTEMPTS = 3;
 const BACKOFF_MS = 5_000;
-/** Jobs que falharam ficam este tempo. Enquanto existirem, o mesmo jobId não é reenfileirado. */
-const FAILED_KEEP_SECONDS = 24 * 60 * 60;
+/**
+ * Jobs que esgotaram as tentativas ficam este tempo. Enquanto existirem, o mesmo jobId não é
+ * reenfileirado. Quinze minutos cabe várias vezes na janela de 6 h da coleta e não corta as
+ * 3 tentativas, que acontecem antes. Ver docs/DECISIONS.md, 029.
+ */
+export const FAILED_KEEP_SECONDS = 15 * 60;
 
 export function createIngestQueue(connection: Redis): IngestQueue {
   return new Queue<IngestJob, void, string>(INGEST_QUEUE, {

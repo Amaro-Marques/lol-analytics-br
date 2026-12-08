@@ -7,6 +7,7 @@ import {
   type Database,
   findExistingMatchIds,
   getLastFetchedAt,
+  listParticipantPuuids,
   markFetched,
   MATCH_IDS_KIND,
   type PlayerInsert,
@@ -153,7 +154,9 @@ export type MatchIdsResult =
 
 /**
  * Busca os ids recentes de um jogador (ranqueada solo/duo, dentro da janela) e enfileira as
- * partidas que ainda não estão gravadas. Não repete a busca antes de `refreshAfterMs`.
+ * partidas que ainda não estão gravadas. O marco de "já buscado" só é gravado depois que a fila
+ * aceita esses jobs: se o enfileiramento falhar, a próxima tentativa busca de novo. Não repete
+ * a busca antes de `refreshAfterMs`.
  */
 export async function handleMatchIds(
   deps: HandlerDeps,
@@ -176,7 +179,6 @@ export async function handleMatchIds(
     startTime: Math.floor((now.getTime() - deps.config.matchWindowDays * DAY_MS) / 1000),
     priority: "ingest",
   });
-  await markFetched(deps.db, input.region, MATCH_IDS_KIND, input.puuid, now);
 
   const existing = await findExistingMatchIds(deps.db, ids);
   const missing = ids.filter((matchId) => !existing.has(matchId));
@@ -186,6 +188,7 @@ export async function handleMatchIds(
       data: { region: input.region, matchId, depth: input.depth },
     });
   }
+  await markFetched(deps.db, input.region, MATCH_IDS_KIND, input.puuid, now);
   return { status: "queued", found: ids.length, queued: missing.length };
 }
 
@@ -202,13 +205,18 @@ export type MatchResult =
 /**
  * Busca o detalhe de uma partida e a grava com os participantes. Os participantes passam a
  * profundidade do jogador de origem + 1, e são expandidos se ela não passar de `maxDepth`.
+ * Partida já gravada também expande os participantes que estão no banco, para a descoberta
+ * continuar descendo pela árvore mesmo quando o detalhe não precisa ser buscado de novo.
  */
 export async function handleMatch(
   deps: HandlerDeps,
   input: { region: RegionId; matchId: string; depth: number },
 ): Promise<MatchResult> {
   const existing = await findExistingMatchIds(deps.db, [input.matchId]);
-  if (existing.has(input.matchId)) return { status: "exists" };
+  if (existing.has(input.matchId)) {
+    await expandStoredParticipants(deps, input);
+    return { status: "exists" };
+  }
 
   let dto;
   try {
@@ -233,29 +241,54 @@ export async function handleMatch(
   }));
 
   const now = deps.now();
-  const childDepth = input.depth + 1;
   const players: PlayerInsert[] = mapped.value.puuids.map((puuid) => ({
     puuid,
     region: input.region,
-    discoveredDepth: childDepth,
+    discoveredDepth: input.depth + 1,
     lastSeenAt: now,
   }));
 
   // Partida, participantes e jogadores na mesma transação: se os jogadores falham, a partida
   // também é desfeita e a nova tentativa grava tudo (ver saveMatch).
   const inserted = await saveMatch(deps.db, mapped.value.match, participants, players);
-  if (!inserted) return { status: "exists" };
+  if (!inserted) {
+    await expandStoredParticipants(deps, input);
+    return { status: "exists" };
+  }
 
+  const expanded = await expandParticipants(deps, input, mapped.value.puuids);
+  return { status: "saved", participants: mapped.value.puuids.length, expanded };
+}
+
+/**
+ * Enfileira a coleta de ids dos participantes. `expanded` é falso quando a profundidade do
+ * filho passaria de `maxDepth`: a partida foi vista, mas a árvore para ali.
+ */
+async function expandParticipants(
+  deps: HandlerDeps,
+  input: { region: RegionId; depth: number },
+  puuids: readonly string[],
+): Promise<boolean> {
+  const childDepth = input.depth + 1;
   const expanded = childDepth <= deps.config.maxDepth;
   if (expanded) {
-    for (const puuid of mapped.value.puuids) {
+    for (const puuid of puuids) {
       await deps.enqueue({
         name: "match-ids",
         data: { region: input.region, puuid, depth: childDepth },
       });
     }
   }
-  return { status: "saved", participants: mapped.value.puuids.length, expanded };
+  return expanded;
+}
+
+/** Retoma a expansão a partir dos participantes já gravados, sem nova chamada à Riot. */
+async function expandStoredParticipants(
+  deps: HandlerDeps,
+  input: { region: RegionId; matchId: string; depth: number },
+): Promise<void> {
+  const puuids = await listParticipantPuuids(deps.db, input.matchId);
+  await expandParticipants(deps, input, puuids);
 }
 
 /**
