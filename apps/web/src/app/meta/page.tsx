@@ -9,15 +9,21 @@ import { mainClass, pageTitleClass } from "@/components/ui";
 import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
 import { latestPatch, statsForPatch } from "@/lib/meta";
 import { roleFromLane, tierListHref } from "@/lib/meta-routes";
-import { groupByRole, ROLE_LABELS, selectedRole, TIER_BANDS, tierRows } from "@/lib/meta-view";
+import {
+  groupByRole,
+  ROLE_LABELS,
+  selectedRole,
+  TIER_BANDS,
+  TIER_FLOOR_TOOLTIP,
+  tierRows,
+} from "@/lib/meta-view";
 
 /** Renderiza por requisição; as consultas ao banco têm cache de uma hora em lib/meta.ts. */
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Tier list | LoL Analytics BR",
-  description:
-    "Tier list por posição com taxa de vitória, taxa de escolha e limite de Wilson no Brasil.",
+  description: `Tier list por posição com taxa de vitória, taxa de escolha e piso (${TIER_FLOOR_TOOLTIP}) no Brasil.`,
 };
 
 interface MetaPageProps {
@@ -113,7 +119,7 @@ async function MetaContent({ searchParams }: MetaPageProps) {
             minSampleGames={MIN_SAMPLE_GAMES}
           />
           <p className="max-w-3xl text-sm leading-relaxed text-mist">
-            O tier vem da posição no ranking do limite inferior de Wilson (95%), que desconta a
+            O tier vem da posição no ranking do piso ({TIER_FLOOR_TOOLTIP}), que desconta a
             incerteza de amostras pequenas: 60% de vitórias em 20 jogos pesa menos que 54% em 2.000.
             Vitórias em verde a partir de 52% e em vermelho abaixo de 48%.
           </p>
