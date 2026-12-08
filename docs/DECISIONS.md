@@ -68,11 +68,11 @@ Formato curto: contexto, decisão, consequência. Novas decisões entram no fim,
 - **Decisão:** [vitest.config.ts](../vitest.config.ts) cobre `packages/*/src` e `apps/*/src`. Os testes da Fase 0 cobrem o registro de regiões e a validação de env.
 - **Consequência:** os testes unitários do rate limiter e do parser da Riot (Fase 1) entram no mesmo config.
 
-## 012 — Repositório em SHA-256 exige `GIT_DEFAULT_HASH` no CI
+## 012 — Repositório em SHA-1 para a Vercel clonar
 
-- **Contexto:** o repositório usa `extensions.objectformat=sha256`. O `git init` do runner cria SHA-1 por padrão, e o `actions/checkout@v4` falhava com `couldn't find remote ref`, mesmo com a ref de merge existindo.
-- **Decisão:** o job do CI define `GIT_DEFAULT_HASH: sha256` ([ci.yml](../.github/workflows/ci.yml)). Assim o checkout cria um repositório compatível sem trocar de action.
-- **Consequência:** ferramentas locais que criem repositórios novos com outro formato não se comunicam com este remoto. Ao clonar, confirme `git rev-parse --show-object-format` com resultado `sha256`.
+- **Contexto:** o repositório nasceu em SHA-256. O CI precisava de `GIT_DEFAULT_HASH=sha256`, e a integração Git da Vercel falhava com `There was a permanent problem cloning the repo`, porque ela clona em SHA-1 e o Git não converte um repositório já criado.
+- **Decisão:** o repositório no GitHub foi recriado em SHA-1, com os mesmos arquivos. O CI não define mais `GIT_DEFAULT_HASH`. O histórico anterior não foi transferido.
+- **Consequência:** a Vercel consegue clonar. Um clone local deve mostrar `git rev-parse --show-object-format` igual a `sha1`. Não dá para enviar commits do repositório SHA-256 antigo para este remoto.
 
 ## 013 — Cliente Riot com limites por região e método
 
