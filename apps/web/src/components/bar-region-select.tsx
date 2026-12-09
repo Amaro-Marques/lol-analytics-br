@@ -16,10 +16,12 @@ export function BarRegionSelect({
   /** Regiões que o site atende, na ordem de `INGEST_REGIONS`. */
   readonly regions: readonly RegionId[];
 }) {
-  const rules = regions.map(
-    (regionId) =>
-      `.region-field:has(option[value="${regionId}"]:checked) [data-region="${regionId}"]{display:flex}`,
-  ).join("");
+  const rules = regions
+    .map(
+      (regionId) =>
+        `.region-field:has(option[value="${regionId}"]:checked) [data-region="${regionId}"]{display:flex}`,
+    )
+    .join("");
 
   return (
     <div className="region-field relative shrink-0">
