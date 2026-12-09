@@ -1,4 +1,5 @@
 import { createRiotClient, type RiotClient } from "@lol/riot/client";
+import { parseServerEnv } from "@lol/shared/env";
 
 let client: RiotClient | undefined;
 
@@ -9,11 +10,11 @@ let client: RiotClient | undefined;
 export function getRiotClient(): RiotClient {
   if (client !== undefined) return client;
 
-  const apiKey = process.env.RIOT_API_KEY;
-  if (!apiKey) {
-    throw new Error("RIOT_API_KEY não está definida. Veja o .env na raiz do monorepo.");
-  }
-
-  client = createRiotClient({ apiKey });
+  const env = parseServerEnv(process.env);
+  client = createRiotClient(
+    env.RIOT_API_BASE_URL
+      ? { apiKey: env.RIOT_API_KEY, baseUrl: env.RIOT_API_BASE_URL }
+      : { apiKey: env.RIOT_API_KEY },
+  );
   return client;
 }

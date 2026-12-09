@@ -28,6 +28,16 @@ export default defineConfig([
     },
   },
   {
+    files: ["e2e/**/*.{ts,mjs}", "playwright.config.ts"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        URL: "readonly",
+      },
+    },
+  },
+  {
     rules: {
       "@typescript-eslint/no-unused-vars": [
         "error",
