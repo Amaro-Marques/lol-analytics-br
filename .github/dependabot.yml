@@ -51,5 +51,10 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "redis"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: deps
