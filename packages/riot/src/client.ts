@@ -58,6 +58,11 @@ export interface RiotClientOptions {
   readonly maxLimiterWaitMs?: number;
   /** Chamado a cada resposta HTTP recebida, para contar 429, 5xx e latência. */
   readonly onResponse?: (event: ResponseEvent) => void;
+  /**
+   * Substitui os hosts da Riot (`br1.api.riotgames.com`, `americas.api.riotgames.com`, ...).
+   * Ausente, o cliente fala com a API real. Os testes de ponta apontam isto para um servidor falso.
+   */
+  readonly baseUrl?: string;
 }
 
 export interface ResponseEvent {
@@ -152,6 +157,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const limiter: RateLimiter = options.limiter ?? new RequestScheduler(now);
   const maxLimiterWaitMs = options.maxLimiterWaitMs;
+  const baseUrl = options.baseUrl?.replace(/\/+$/, "") || undefined;
 
   async function call<T>(target: CallTarget, schema: z.ZodType<T>): Promise<T> {
     const path = new URL(target.url).pathname;
@@ -249,7 +255,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const path = `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(gameName)}/${encodeURIComponent(tagLine)}`;
       return call(
         {
-          url: regionalUrl(routing, path),
+          url: regionalUrl(routing, path, baseUrl),
           region,
           method: RIOT_METHOD.accountByRiotId,
           priority,
@@ -264,6 +270,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
           url: platformUrl(
             region,
             `/lol/summoner/v4/summoners/by-puuid/${encodeURIComponent(puuid)}`,
+            baseUrl,
           ),
           region,
           method: RIOT_METHOD.summonerByPuuid,
@@ -276,7 +283,11 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
     getLeagueEntriesByPuuid({ region, puuid, priority }) {
       return call(
         {
-          url: platformUrl(region, `/lol/league/v4/entries/by-puuid/${encodeURIComponent(puuid)}`),
+          url: platformUrl(
+            region,
+            `/lol/league/v4/entries/by-puuid/${encodeURIComponent(puuid)}`,
+            baseUrl,
+          ),
           region,
           method: RIOT_METHOD.leagueEntriesByPuuid,
           priority,
@@ -288,7 +299,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
     getLeagueEntries({ region, queue, tier, division, page, priority }) {
       const path = `/lol/league/v4/entries/${queue}/${tier}/${division}${toQuery({ page })}`;
       return call(
-        { url: platformUrl(region, path), region, method: RIOT_METHOD.leagueEntries, priority },
+        {
+          url: platformUrl(region, path, baseUrl),
+          region,
+          method: RIOT_METHOD.leagueEntries,
+          priority,
+        },
         z.array(leagueEntrySchema),
       );
     },
@@ -296,7 +312,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
     getApexLeague({ region, queue, tier, priority }) {
       const path = `/lol/league/v4/${APEX_PATHS[tier]}/by-queue/${queue}`;
       return call(
-        { url: platformUrl(region, path), region, method: RIOT_METHOD.leagueApex, priority },
+        {
+          url: platformUrl(region, path, baseUrl),
+          region,
+          method: RIOT_METHOD.leagueApex,
+          priority,
+        },
         apexLeagueSchema,
       );
     },
@@ -305,7 +326,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const { routing } = getRegion(region);
       const path = `/lol/match/v5/matches/by-puuid/${encodeURIComponent(puuid)}/ids${toQuery(filters)}`;
       return call(
-        { url: regionalUrl(routing, path), region, method: RIOT_METHOD.matchIds, priority },
+        {
+          url: regionalUrl(routing, path, baseUrl),
+          region,
+          method: RIOT_METHOD.matchIds,
+          priority,
+        },
         matchIdsSchema,
       );
     },
@@ -314,7 +340,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const { routing } = getRegion(region);
       const path = `/lol/match/v5/matches/${encodeURIComponent(matchId)}`;
       return call(
-        { url: regionalUrl(routing, path), region, method: RIOT_METHOD.match, priority },
+        { url: regionalUrl(routing, path, baseUrl), region, method: RIOT_METHOD.match, priority },
         matchSchema,
       );
     },
@@ -323,7 +349,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const { routing } = getRegion(region);
       const path = `/lol/match/v5/matches/${encodeURIComponent(matchId)}/timeline`;
       return call(
-        { url: regionalUrl(routing, path), region, method: RIOT_METHOD.matchTimeline, priority },
+        {
+          url: regionalUrl(routing, path, baseUrl),
+          region,
+          method: RIOT_METHOD.matchTimeline,
+          priority,
+        },
         matchTimelineSchema,
       );
     },
@@ -332,7 +363,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const { routing } = getRegion(region);
       const path = `/riot/account/v1/accounts/by-puuid/${encodeURIComponent(puuid)}`;
       return call(
-        { url: regionalUrl(routing, path), region, method: RIOT_METHOD.accountByPuuid, priority },
+        {
+          url: regionalUrl(routing, path, baseUrl),
+          region,
+          method: RIOT_METHOD.accountByPuuid,
+          priority,
+        },
         accountSchema,
       );
     },
@@ -341,7 +377,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const path = `/lol/spectator/v5/active-games/by-summoner/${encodeURIComponent(puuid)}`;
       return call(
         {
-          url: platformUrl(region, path),
+          url: platformUrl(region, path, baseUrl),
           region,
           method: RIOT_METHOD.activeGame,
           priority,
@@ -354,7 +390,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const path = `/lol/champion-mastery/v4/champion-masteries/by-puuid/${encodeURIComponent(puuid)}`;
       return call(
         {
-          url: platformUrl(region, path),
+          url: platformUrl(region, path, baseUrl),
           region,
           method: RIOT_METHOD.championMasteries,
           priority,
@@ -374,12 +410,12 @@ async function ignoreLimiterError(operation: () => void | Promise<void>): Promis
   }
 }
 
-function platformUrl(region: RegionId, path: string): string {
-  return `https://${region}.api.riotgames.com${path}`;
+function platformUrl(region: RegionId, path: string, baseUrl?: string): string {
+  return `${baseUrl ?? `https://${region}.api.riotgames.com`}${path}`;
 }
 
-function regionalUrl(routing: RoutingCluster, path: string): string {
-  return `https://${routing}.api.riotgames.com${path}`;
+function regionalUrl(routing: RoutingCluster, path: string, baseUrl?: string): string {
+  return `${baseUrl ?? `https://${routing}.api.riotgames.com`}${path}`;
 }
 
 function toQuery(params: Record<string, string | number | undefined>): string {
