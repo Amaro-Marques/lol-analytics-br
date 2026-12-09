@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseServerEnv } from "./env";
 
@@ -9,6 +9,10 @@ const validEnv = {
 };
 
 describe("parseServerEnv", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("aplica os padrões quando só os segredos são informados", () => {
     const env = parseServerEnv(validEnv);
 
@@ -104,6 +108,32 @@ describe("parseServerEnv", () => {
         parseServerEnv({ ...validEnv, E2E: "1", RIOT_API_BASE_URL: url }).RIOT_API_BASE_URL,
       ).toBe(url);
     }
+  });
+
+  it("avisa no boot quando E2E=1 está ligado em production", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    parseServerEnv({
+      ...validEnv,
+      NODE_ENV: "production",
+      E2E: "1",
+      RIOT_API_BASE_URL: "http://127.0.0.1:4010",
+    });
+
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/E2E=1/));
+  });
+
+  it("não avisa E2E=1 quando o processo não está em production", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    parseServerEnv({
+      ...validEnv,
+      NODE_ENV: "test",
+      E2E: "1",
+      RIOT_API_BASE_URL: "http://127.0.0.1:4010",
+    });
+
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("rejeita localhost com ponto no fim e host que só imita o loopback", () => {

@@ -14,7 +14,7 @@ if (!existsSync(buildId)) {
   process.exit(1);
 }
 
-const riotPort = new URL(process.env.RIOT_API_BASE_URL ?? "http://127.0.0.1:4010").port || "4010";
+const riotPort = process.env.RIOT_MOCK_PORT ?? "4010";
 const webPort = process.env.E2E_WEB_PORT ?? "3100";
 
 const mock = spawn(process.execPath, ["e2e/riot-mock.mjs"], {

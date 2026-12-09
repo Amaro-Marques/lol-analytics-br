@@ -127,5 +127,10 @@ export function parseServerEnv(source: Readonly<Record<string, string | undefine
       .join("\n");
     throw new Error(`Variáveis de ambiente inválidas:\n${detalhes}`);
   }
+  if (result.data.NODE_ENV === "production" && result.data.E2E === "1") {
+    console.warn(
+      "E2E=1 está ligado com NODE_ENV=production. Neste processo a RIOT_API_BASE_URL pode apontar para a máquina local. Não use E2E=1 em produção.",
+    );
+  }
   return result.data;
 }
