@@ -56,7 +56,8 @@ export function RiotIdSearch({
           required
           defaultValue={defaultRiotId}
           aria-describedby={hero ? hintId : undefined}
-          className={`${fieldClass} min-w-0 flex-1 ${hero ? "h-13 px-4 text-lg" : "h-9 px-3 text-sm"}`}
+          // 16px no celular: o iOS dá zoom ao focar um campo menor. 44px é o alvo de toque.
+          className={`${fieldClass} min-w-0 flex-1 ${hero ? "h-13 px-4 text-lg" : "h-11 px-3 text-base sm:h-9 sm:text-sm"}`}
         />
 
         <label htmlFor={`${id}-regiao`} className="sr-only">
@@ -66,7 +67,7 @@ export function RiotIdSearch({
           id={`${id}-regiao`}
           name="region"
           defaultValue={defaultRegion}
-          className={`${fieldClass} ${hero ? "h-13 px-3 text-base sm:w-44" : "h-9 px-2 text-sm"}`}
+          className={`${fieldClass} ${hero ? "h-13 px-3 text-base sm:w-44" : "h-11 px-2 text-base sm:h-9 sm:text-sm"}`}
         >
           {ENABLED_REGION_IDS.map((regionId) => (
             <option key={regionId} value={regionId}>
@@ -77,7 +78,7 @@ export function RiotIdSearch({
 
         <button
           type="submit"
-          className={`${primaryButtonClass} ${hero ? "h-13 px-7 text-base" : "h-9 px-3 text-sm"}`}
+          className={`${primaryButtonClass} ${hero ? "h-13 px-7 text-base" : "h-11 px-3 text-base sm:h-9 sm:text-sm"}`}
         >
           {hero ? (destination === "ao-vivo" ? "Ver partida" : "Buscar") : "Buscar"}
         </button>
