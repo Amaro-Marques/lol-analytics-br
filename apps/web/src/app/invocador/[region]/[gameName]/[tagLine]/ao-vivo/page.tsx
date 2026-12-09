@@ -6,6 +6,7 @@ import { RiotApiError } from "@lol/riot/errors";
 import { isRegionId, REGIONS, type RegionId } from "@lol/shared/regions";
 import { LiveGameLoading, LiveGameView } from "@/components/live-game-view";
 import { StatusPanel } from "@/components/status-panel";
+import { SummonerMissing } from "@/components/summoner-missing";
 import { linkClass, mainBaseClass, pageTitleClass } from "@/components/ui";
 import { isLiveGameEnabled, resolveAccount, type ResolvedAccount } from "@/lib/live-game";
 import { decodeRiotIdSegment, parseRiotId, type RiotIdParts } from "@/lib/profile";
@@ -22,13 +23,22 @@ interface LiveGamePageProps {
 }
 
 export async function generateMetadata({ params }: LiveGamePageProps): Promise<Metadata> {
-  const { gameName, tagLine } = await params;
+  const { region: regionParam, gameName, tagLine } = await params;
+  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
-  return {
-    title: riotId
-      ? `Partida de ${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
-      : "Partida ao vivo | LoL Analytics BR",
-  };
+  const title = riotId
+    ? `Partida de ${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
+    : "Partida ao vivo | LoL Analytics BR";
+  if (!isLiveGameEnabled() || region === null || riotId === null) return { title };
+
+  try {
+    await resolveAccount(region, riotId.gameName, riotId.tagLine);
+  } catch (error) {
+    if (error instanceof RiotApiError && error.status === 404) {
+      return { title, robots: { index: false } };
+    }
+  }
+  return { title };
 }
 
 /** Partida ao vivo de um Riot ID. Fica desligada enquanto a chave for de desenvolvimento. */
@@ -79,7 +89,17 @@ async function LiveGameContent({
   try {
     account = await resolveAccount(region, riotId.gameName, riotId.tagLine);
   } catch (error) {
-    if (error instanceof RiotApiError && error.status === 404) notFound();
+    // O notFound() genérico não mostra o Riot ID buscado.
+    if (error instanceof RiotApiError && error.status === 404) {
+      return (
+        <SummonerMissing
+          region={region}
+          gameName={riotId.gameName}
+          tagLine={riotId.tagLine}
+          destination="ao-vivo"
+        />
+      );
+    }
     console.error("Falha ao resolver o Riot ID da partida ao vivo", { region, error });
     const failure = riotFailure(error);
     return <StatusPanel title={failure.title} detail={failure.detail} alert />;

@@ -219,30 +219,28 @@ export function toLiveGame(info: CurrentGameInfoDto): LiveGame {
 }
 
 /** Riot ID para PUUID, com cache. Conta inexistente vira RiotApiError 404. */
-export function resolveAccount(
-  region: RegionId,
-  gameName: string,
-  tagLine: string,
-): Promise<ResolvedAccount> {
-  // A chave ignora maiúsculas, como a própria Riot. O valor guarda o nome oficial.
-  const id = normalizeRiotId(gameName, tagLine);
-  return cached(
-    `account:v2:${region}:${id.gameName}#${id.tagLine}`,
-    ACCOUNT_CACHE_SECONDS,
-    async () => {
-      const account = await getRiotClient().getAccountByRiotId({
-        region,
-        gameName: id.gameName,
-        tagLine: id.tagLine,
-        priority: "user",
-      });
-      return {
-        puuid: account.puuid,
-        riotId: { gameName: account.gameName, tagLine: account.tagLine },
-      };
-    },
-  );
-}
+export const resolveAccount = cache(
+  (region: RegionId, gameName: string, tagLine: string): Promise<ResolvedAccount> => {
+    // A chave ignora maiúsculas, como a própria Riot. O valor guarda o nome oficial.
+    const id = normalizeRiotId(gameName, tagLine);
+    return cached(
+      `account:v2:${region}:${id.gameName}#${id.tagLine}`,
+      ACCOUNT_CACHE_SECONDS,
+      async () => {
+        const account = await getRiotClient().getAccountByRiotId({
+          region,
+          gameName: id.gameName,
+          tagLine: id.tagLine,
+          priority: "user",
+        });
+        return {
+          puuid: account.puuid,
+          riotId: { gameName: account.gameName, tagLine: account.tagLine },
+        };
+      },
+    );
+  },
+);
 
 /**
  * Partida em andamento do jogador, ou null quando ele não está em uma. O null também fica no

@@ -40,12 +40,17 @@ test("a página do campeão abre com os jogos semeados", async ({ page }) => {
   ).toHaveText("400");
 });
 
-test("o perfil de região inválida e o invocador desconhecido são 404", async ({ page }) => {
+test("a região inválida é 404 e o invocador desconhecido mostra o Riot ID buscado", async ({
+  page,
+}) => {
   await page.goto("/invocador/xx/E2E/BR1");
   await expect(page.getByRole("heading", { name: "Página não encontrada" })).toBeVisible();
 
   await page.goto("/invocador/br1/Ninguem/BR1");
-  await expect(page.getByRole("heading", { name: "Página não encontrada" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /Não encontramos Ninguem#BR1 em/ }),
+  ).toBeVisible();
+  await expect(page.locator("#busca-ausente-riot-id")).toHaveValue("Ninguem#BR1");
 });
 
 test("a partida ao vivo lista os times do jogador", async ({ page }) => {
