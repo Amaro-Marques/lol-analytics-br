@@ -70,12 +70,22 @@ export function parseTierListParams(params: {
   readonly q?: string | string[];
   readonly sort?: string | string[];
   readonly dir?: string | string[];
+  /**
+   * Coluna que a página mostrou no formulário do celular. Se `sort` mudou, `dir` é ignorado e a
+   * coluna nova entra na direção padrão: o select de direção ainda carrega a direção antiga,
+   * porque sem JavaScript ele não acompanha a troca.
+   */
+  readonly sortAtual?: string | string[];
 }): TierListState {
   const sortRaw = firstSearchParam(params.sort);
   const sort = isTierSort(sortRaw) ? sortRaw : "piso";
+  const previous = firstSearchParam(params.sortAtual);
+  const columnChanged = isTierSort(sortRaw) && isTierSort(previous) && previous !== sortRaw;
   const dirRaw = firstSearchParam(params.dir);
   const dir =
-    isTierSort(sortRaw) && (dirRaw === "asc" || dirRaw === "desc") ? dirRaw : DEFAULT_DIR[sort];
+    !columnChanged && isTierSort(sortRaw) && (dirRaw === "asc" || dirRaw === "desc")
+      ? dirRaw
+      : DEFAULT_DIR[sort];
   return { q: sanitizeTierQuery(firstSearchParam(params.q) ?? ""), sort, dir };
 }
 

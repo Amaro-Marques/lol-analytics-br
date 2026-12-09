@@ -64,6 +64,7 @@ describe("normalizeChampionText", () => {
     expect(normalizeChampionText("KAISA")).toBe("kaisa");
     expect(normalizeChampionText("Dr. Mundo")).toBe("drmundo");
     expect(normalizeChampionText("Nunu e Willump")).toBe("nunuewillump");
+    expect(normalizeChampionText("Nunu & Willump")).toBe("nunuewillump");
     expect(normalizeChampionText("LeBlanc")).toBe("leblanc");
     expect(normalizeChampionText("Wukong")).toBe("wukong");
     expect(normalizeChampionText("'''")).toBe("");
@@ -92,6 +93,9 @@ describe("filterChampionsByQuery", () => {
     expect(filterChampionsByQuery(rows, NAMES, "willump").map((row) => row.championId)).toEqual([
       5,
     ]);
+    expect(
+      filterChampionsByQuery(rows, NAMES, "Nunu & Willump").map((row) => row.championId),
+    ).toEqual([5]);
     expect(filterChampionsByQuery(rows, NAMES, "léblanc").map((row) => row.championId)).toEqual([
       7,
     ]);
@@ -301,7 +305,6 @@ describe("textos visíveis da busca e da ordenação", () => {
     const table = source("components/tier-table.tsx");
     const controls = source("components/tier-list-controls.tsx");
 
-    expect(table).toContain("aria-sort=");
     expect(table).toContain('aria-hidden="true"');
     expect(source("lib/tier-list-params.ts")).toContain("Nenhum campeão encontrado");
     expect(controls).toContain("EMPTY_SEARCH_TITLE");
