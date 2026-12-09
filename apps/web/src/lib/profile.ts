@@ -1,4 +1,5 @@
 import { unstable_cache } from "next/cache";
+import { cache } from "react";
 import type { LeagueEntryDto, MatchDto } from "@lol/riot/schemas";
 import type { RegionId } from "@lol/shared/regions";
 import { getRiotClient } from "./riot";
@@ -272,7 +273,9 @@ const fetchProfileCached = unstable_cache(fetchProfile, ["profile", "v3"], {
  * Erros não entram no cache, então a próxima visita tenta de novo. A versão da chave mudou quando
  * o perfil passou a ter flex e ícone, e de novo quando a chave ficou em minúsculas.
  */
-export function loadProfile(region: RegionId, gameName: string, tagLine: string): Promise<Profile> {
-  const id = normalizeRiotId(gameName, tagLine);
-  return fetchProfileCached(region, id.gameName, id.tagLine);
-}
+export const loadProfile = cache(
+  (region: RegionId, gameName: string, tagLine: string): Promise<Profile> => {
+    const id = normalizeRiotId(gameName, tagLine);
+    return fetchProfileCached(region, id.gameName, id.tagLine);
+  },
+);

@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { getRegion, type RegionId, type RoutingCluster } from "@lol/shared/regions";
 import type { APEX_TIERS, Tier } from "@lol/shared/tiers";
-import { RiotApiError, RiotNetworkError, RiotResponseError } from "./errors";
+import { RiotApiError, RiotBusyError, RiotNetworkError, RiotResponseError } from "./errors";
+import { limitScopeFor, RIOT_METHOD, type LimitScope, type RiotMethod } from "./limit-scope";
+import type { Priority, RateLimiter } from "./limiter";
 import { parseRateLimitHeader } from "./rate-limit";
 import { backoffMs } from "./retry";
-import { RequestScheduler, type Priority } from "./scheduler";
+import { RequestScheduler } from "./scheduler";
 import {
   accountSchema,
   apexLeagueSchema,
@@ -27,7 +29,7 @@ import {
   type SummonerDto,
 } from "./schemas";
 
-export type { Priority } from "./scheduler";
+export type { Priority, RateLimiter } from "./limiter";
 
 export type ApexTier = (typeof APEX_TIERS)[number];
 export type DivisionalTier = Exclude<Tier, ApexTier>;
@@ -47,8 +49,20 @@ export interface RiotClientOptions {
   readonly timeoutMs?: number;
   readonly random?: () => number;
   readonly now?: () => number;
+  /** Limiter injetado. Padrão: um RequestScheduler deste processo. */
+  readonly limiter?: RateLimiter;
+  /**
+   * Prazo para conseguir uma vaga no limiter. Vencido, a chamada rejeita com RiotBusyError.
+   * Ausente: espera sem limite.
+   */
+  readonly maxLimiterWaitMs?: number;
   /** Chamado a cada resposta HTTP recebida, para contar 429, 5xx e latência. */
   readonly onResponse?: (event: ResponseEvent) => void;
+  /**
+   * Substitui os hosts da Riot (`br1.api.riotgames.com`, `americas.api.riotgames.com`, ...).
+   * Ausente, o cliente fala com a API real. Os testes de ponta apontam isto para um servidor falso.
+   */
+  readonly baseUrl?: string;
 }
 
 export interface ResponseEvent {
@@ -62,8 +76,8 @@ interface CallOptions {
 }
 
 /**
- * Único ponto de acesso à API da Riot. Cada método informa a plataforma (`region`), que define
- * o host e os limites. Endpoints regionais (ACCOUNT-V1, MATCH-V5) usam o cluster da região.
+ * Único ponto de acesso à API da Riot. Cada método informa a plataforma (`region`). O limite
+ * segue o host da chamada: `p:<plataforma>` ou `r:<cluster>` (ACCOUNT-V1 e MATCH-V5).
  */
 export interface RiotClient {
   getAccountByRiotId(
@@ -131,7 +145,7 @@ interface CallTarget {
   readonly url: string;
   readonly region: RegionId;
   /** Template do endpoint, usado como chave do limite de método. */
-  readonly method: string;
+  readonly method: RiotMethod;
   readonly priority: Priority;
 }
 
@@ -141,17 +155,26 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
   const now = options.now ?? Date.now;
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const scheduler = new RequestScheduler(now);
+  const limiter: RateLimiter = options.limiter ?? new RequestScheduler(now);
+  const maxLimiterWaitMs = options.maxLimiterWaitMs;
+  const baseUrl = options.baseUrl?.replace(/\/+$/, "") || undefined;
 
   async function call<T>(target: CallTarget, schema: z.ZodType<T>): Promise<T> {
     const path = new URL(target.url).pathname;
+    const scope = limitScopeFor(target.region, target.method);
 
     for (let attempt = 0; ; attempt += 1) {
-      await scheduler.acquire({
-        region: target.region,
-        method: target.method,
-        priority: target.priority,
-      });
+      try {
+        await limiter.acquire({
+          region: target.region,
+          method: target.method,
+          priority: target.priority,
+          ...(maxLimiterWaitMs === undefined ? {} : { maxWaitMs: maxLimiterWaitMs }),
+        });
+      } catch (error) {
+        if (error instanceof RiotBusyError) throw new RiotBusyError(path);
+        throw error;
+      }
 
       let response: Response;
       const startedAt = now();
@@ -171,13 +194,13 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
         path,
         durationMs: now() - startedAt,
       });
-      observeLimits(target, response);
+      await observeLimits(scope, target.method, response);
 
       if (response.ok) return parseBody(response, schema, path);
 
       if (response.status === 429) {
         const retryAfterMs = readRetryAfterMs(response.headers);
-        blockAfterRateLimit(target, response.headers, now() + retryAfterMs);
+        await blockAfterRateLimit(scope, target.method, response.headers, now() + retryAfterMs);
         // Sem ler o corpo, a conexão fica presa e o limite aperta mais ainda.
         await discardBody(response);
         if (attempt >= maxRetries) throw new RiotApiError(429, path, retryAfterMs);
@@ -196,21 +219,34 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
     }
   }
 
-  function observeLimits(target: CallTarget, response: Response): void {
+  async function observeLimits(
+    scope: LimitScope,
+    method: RiotMethod,
+    response: Response,
+  ): Promise<void> {
     const appWindows = parseRateLimitHeader(response.headers.get("X-App-Rate-Limit"));
-    if (appWindows !== null) scheduler.observeAppLimit(target.region, appWindows);
+    if (appWindows !== null) {
+      await ignoreLimiterError(() => limiter.observeAppLimit(scope, appWindows));
+    }
 
     const methodWindows = parseRateLimitHeader(response.headers.get("X-Method-Rate-Limit"));
     if (methodWindows !== null) {
-      scheduler.observeMethodLimit(target.region, target.method, methodWindows);
+      await ignoreLimiterError(() => limiter.observeMethodLimit(scope, method, methodWindows));
     }
   }
 
-  function blockAfterRateLimit(target: CallTarget, headers: Headers, until: number): void {
+  async function blockAfterRateLimit(
+    scope: LimitScope,
+    method: RiotMethod,
+    headers: Headers,
+    until: number,
+  ): Promise<void> {
     // X-Rate-Limit-Type indica qual limite estourou. Sem o header, bloqueia os dois por segurança.
-    const scope = headers.get("X-Rate-Limit-Type");
-    if (scope !== "method") scheduler.blockApp(target.region, until);
-    if (scope !== "application") scheduler.blockMethod(target.region, target.method, until);
+    const kind = headers.get("X-Rate-Limit-Type");
+    if (kind !== "method") await ignoreLimiterError(() => limiter.blockApp(scope, until));
+    if (kind !== "application") {
+      await ignoreLimiterError(() => limiter.blockMethod(scope, method, until));
+    }
   }
 
   return {
@@ -219,9 +255,9 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const path = `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(gameName)}/${encodeURIComponent(tagLine)}`;
       return call(
         {
-          url: regionalUrl(routing, path),
+          url: regionalUrl(routing, path, baseUrl),
           region,
-          method: "account-v1/by-riot-id",
+          method: RIOT_METHOD.accountByRiotId,
           priority,
         },
         accountSchema,
@@ -234,9 +270,10 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
           url: platformUrl(
             region,
             `/lol/summoner/v4/summoners/by-puuid/${encodeURIComponent(puuid)}`,
+            baseUrl,
           ),
           region,
-          method: "summoner-v4/by-puuid",
+          method: RIOT_METHOD.summonerByPuuid,
           priority,
         },
         summonerSchema,
@@ -246,9 +283,13 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
     getLeagueEntriesByPuuid({ region, puuid, priority }) {
       return call(
         {
-          url: platformUrl(region, `/lol/league/v4/entries/by-puuid/${encodeURIComponent(puuid)}`),
+          url: platformUrl(
+            region,
+            `/lol/league/v4/entries/by-puuid/${encodeURIComponent(puuid)}`,
+            baseUrl,
+          ),
           region,
-          method: "league-v4/entries/by-puuid",
+          method: RIOT_METHOD.leagueEntriesByPuuid,
           priority,
         },
         leagueEntriesByPuuidSchema,
@@ -258,7 +299,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
     getLeagueEntries({ region, queue, tier, division, page, priority }) {
       const path = `/lol/league/v4/entries/${queue}/${tier}/${division}${toQuery({ page })}`;
       return call(
-        { url: platformUrl(region, path), region, method: "league-v4/entries", priority },
+        {
+          url: platformUrl(region, path, baseUrl),
+          region,
+          method: RIOT_METHOD.leagueEntries,
+          priority,
+        },
         z.array(leagueEntrySchema),
       );
     },
@@ -266,7 +312,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
     getApexLeague({ region, queue, tier, priority }) {
       const path = `/lol/league/v4/${APEX_PATHS[tier]}/by-queue/${queue}`;
       return call(
-        { url: platformUrl(region, path), region, method: "league-v4/apex", priority },
+        {
+          url: platformUrl(region, path, baseUrl),
+          region,
+          method: RIOT_METHOD.leagueApex,
+          priority,
+        },
         apexLeagueSchema,
       );
     },
@@ -275,7 +326,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const { routing } = getRegion(region);
       const path = `/lol/match/v5/matches/by-puuid/${encodeURIComponent(puuid)}/ids${toQuery(filters)}`;
       return call(
-        { url: regionalUrl(routing, path), region, method: "match-v5/ids", priority },
+        {
+          url: regionalUrl(routing, path, baseUrl),
+          region,
+          method: RIOT_METHOD.matchIds,
+          priority,
+        },
         matchIdsSchema,
       );
     },
@@ -284,7 +340,7 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const { routing } = getRegion(region);
       const path = `/lol/match/v5/matches/${encodeURIComponent(matchId)}`;
       return call(
-        { url: regionalUrl(routing, path), region, method: "match-v5/match", priority },
+        { url: regionalUrl(routing, path, baseUrl), region, method: RIOT_METHOD.match, priority },
         matchSchema,
       );
     },
@@ -293,7 +349,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const { routing } = getRegion(region);
       const path = `/lol/match/v5/matches/${encodeURIComponent(matchId)}/timeline`;
       return call(
-        { url: regionalUrl(routing, path), region, method: "match-v5/timeline", priority },
+        {
+          url: regionalUrl(routing, path, baseUrl),
+          region,
+          method: RIOT_METHOD.matchTimeline,
+          priority,
+        },
         matchTimelineSchema,
       );
     },
@@ -302,7 +363,12 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const { routing } = getRegion(region);
       const path = `/riot/account/v1/accounts/by-puuid/${encodeURIComponent(puuid)}`;
       return call(
-        { url: regionalUrl(routing, path), region, method: "account-v1/by-puuid", priority },
+        {
+          url: regionalUrl(routing, path, baseUrl),
+          region,
+          method: RIOT_METHOD.accountByPuuid,
+          priority,
+        },
         accountSchema,
       );
     },
@@ -311,9 +377,9 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const path = `/lol/spectator/v5/active-games/by-summoner/${encodeURIComponent(puuid)}`;
       return call(
         {
-          url: platformUrl(region, path),
+          url: platformUrl(region, path, baseUrl),
           region,
-          method: "spectator-v5/active-games",
+          method: RIOT_METHOD.activeGame,
           priority,
         },
         currentGameInfoSchema,
@@ -324,9 +390,9 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
       const path = `/lol/champion-mastery/v4/champion-masteries/by-puuid/${encodeURIComponent(puuid)}`;
       return call(
         {
-          url: platformUrl(region, path),
+          url: platformUrl(region, path, baseUrl),
           region,
-          method: "champion-mastery-v4/by-puuid",
+          method: RIOT_METHOD.championMasteries,
           priority,
         },
         championMasteriesSchema,
@@ -335,12 +401,21 @@ export function createRiotClient(options: RiotClientOptions): RiotClient {
   };
 }
 
-function platformUrl(region: RegionId, path: string): string {
-  return `https://${region}.api.riotgames.com${path}`;
+/** Falha do limiter não pode derrubar uma resposta que a Riot já deu. */
+async function ignoreLimiterError(operation: () => void | Promise<void>): Promise<void> {
+  try {
+    await operation();
+  } catch {
+    // O corpo da resposta segue o caminho normal: sucesso, retry ou erro HTTP.
+  }
 }
 
-function regionalUrl(routing: RoutingCluster, path: string): string {
-  return `https://${routing}.api.riotgames.com${path}`;
+function platformUrl(region: RegionId, path: string, baseUrl?: string): string {
+  return `${baseUrl ?? `https://${region}.api.riotgames.com`}${path}`;
+}
+
+function regionalUrl(routing: RoutingCluster, path: string, baseUrl?: string): string {
+  return `${baseUrl ?? `https://${routing}.api.riotgames.com`}${path}`;
 }
 
 function toQuery(params: Record<string, string | number | undefined>): string {
