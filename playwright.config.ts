@@ -2,7 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 const databaseUrl =
   process.env.E2E_DATABASE_URL ?? "postgres://lol:lol@127.0.0.1:5432/lol_analytics_e2e";
-const riotBaseUrl = "http://127.0.0.1:4010";
+const riotMockPort = "4010";
+const riotBaseUrl = `http://127.0.0.1:${riotMockPort}`;
 const webPort = process.env.E2E_WEB_PORT ?? "3100";
 
 export default defineConfig({
@@ -28,6 +29,8 @@ export default defineConfig({
       ...process.env,
       RIOT_API_KEY: "RGAPI-e2e",
       RIOT_API_BASE_URL: riotBaseUrl,
+      RIOT_MOCK_PORT: riotMockPort,
+      E2E: "1",
       DATABASE_URL: databaseUrl,
       E2E_DATABASE_URL: databaseUrl,
       REDIS_URL: process.env.REDIS_URL ?? "redis://127.0.0.1:6379",
