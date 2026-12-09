@@ -41,6 +41,12 @@ describe("parseServerEnv", () => {
     );
   });
 
+  it("rejeita região do cluster sea enquanto enabled for false", () => {
+    expect(() => parseServerEnv({ ...validEnv, INGEST_REGIONS: "br1,oc1" })).toThrow(
+      /INGEST_REGIONS/,
+    );
+  });
+
   it("rejeita lista de regiões vazia", () => {
     expect(() => parseServerEnv({ ...validEnv, INGEST_REGIONS: " , " })).toThrow(
       /ao menos uma região/,

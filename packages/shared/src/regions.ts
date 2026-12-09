@@ -4,8 +4,9 @@
  * - `id` é o valor de plataforma usado no host da API (ex.: `br1` -> br1.api.riotgames.com).
  * - `routing` é o cluster de roteamento regional usado por endpoints regionais
  *   (ACCOUNT-V1, MATCH-V5...): americas, asia, europe ou sea.
- * - `enabled` pausa uma região sem apagar o cadastro. Para ativar a ingestão de uma região,
- *   inclua o id em `INGEST_REGIONS`. Nada mais precisa mudar (schema, lógica ou filas).
+ * - `enabled` é a trava de código: só fica ligado o que tem cluster e limites conferidos.
+ *   O cluster `sea` permanece desligado até a confirmação do roteamento (decisão 004).
+ *   Para o site atender uma região habilitada, inclua o id em `INGEST_REGIONS`.
  *
  * Lista de plataformas conferida na documentação oficial (developer.riotgames.com/docs/lol)
  * em 2026-12-05. O mapeamento plataforma -> cluster segue a documentação de roteamento e
@@ -32,12 +33,12 @@ export const REGIONS = {
   eun1: { id: "eun1", label: "Europa Nordeste", routing: "europe", enabled: true },
   tr1: { id: "tr1", label: "Turquia", routing: "europe", enabled: true },
   ru: { id: "ru", label: "Rússia", routing: "europe", enabled: true },
-  oc1: { id: "oc1", label: "Oceania", routing: "sea", enabled: true },
-  ph2: { id: "ph2", label: "Filipinas", routing: "sea", enabled: true },
-  sg2: { id: "sg2", label: "Singapura", routing: "sea", enabled: true },
-  th2: { id: "th2", label: "Tailândia", routing: "sea", enabled: true },
-  tw2: { id: "tw2", label: "Taiwan", routing: "sea", enabled: true },
-  vn2: { id: "vn2", label: "Vietnã", routing: "sea", enabled: true },
+  oc1: { id: "oc1", label: "Oceania", routing: "sea", enabled: false },
+  ph2: { id: "ph2", label: "Filipinas", routing: "sea", enabled: false },
+  sg2: { id: "sg2", label: "Singapura", routing: "sea", enabled: false },
+  th2: { id: "th2", label: "Tailândia", routing: "sea", enabled: false },
+  tw2: { id: "tw2", label: "Taiwan", routing: "sea", enabled: false },
+  vn2: { id: "vn2", label: "Vietnã", routing: "sea", enabled: false },
 } as const satisfies Record<string, Region>;
 
 export type RegionId = keyof typeof REGIONS;

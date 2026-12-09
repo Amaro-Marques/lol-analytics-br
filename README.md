@@ -69,7 +69,7 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 
 - `RIOT_API_KEY`: chave da Riot Developer Portal. Nunca commitar nem expor ao client.
 - `DATABASE_URL`, `REDIS_URL`: conexões de Postgres e Redis.
-- `INGEST_REGIONS`: regiões ingeridas, separadas por vírgula (padrão `br1`). Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts).
+- `INGEST_REGIONS`: regiões ingeridas e servidas pelo site, separadas por vírgula (padrão `br1`). Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts). O cluster `sea` está desligado até o roteamento ser confirmado (decisões 004 e 029).
 - `INGEST_MIN_TIER`: elo mínimo para a ingestão (padrão `DIAMOND`).
 - `LIVE_GAME_ENABLED`: liga a página de partida ao vivo (padrão `false`).
 - `LIVE_GAME_STATS_ENABLED`: liga as estatísticas recentes, a maestria e as marcas por jogador (duo, sequência, main, autofill...) na partida ao vivo (padrão `false`). Elas não estão no cliente da partida: manter `false` em produção até a Riot aprovar esse uso (decisões 023 e 024).

@@ -15,9 +15,26 @@ const RIOT_ID_HINT =
  */
 export function searchFailure(input: {
   readonly regionValid: boolean;
+  /** Região cadastrada, mas fora de `INGEST_REGIONS`. Não é o mesmo que um id desconhecido. */
+  readonly regionUnsupported?: boolean;
   readonly riotIdValid: boolean;
   readonly riotIdEmpty: boolean;
 }): SearchFailure {
+  if (input.regionUnsupported) {
+    if (!input.riotIdValid) {
+      return {
+        title: "Busca inválida",
+        detail: `Região ainda não disponível. ${RIOT_ID_HINT}`,
+        alert: true,
+      };
+    }
+    return {
+      title: "Região ainda não disponível",
+      detail:
+        "Essa região está cadastrada, mas o site ainda não a atende. Escolha uma das regiões do seletor e busque de novo.",
+      alert: true,
+    };
+  }
   if (!input.regionValid && !input.riotIdValid) {
     return {
       title: "Busca inválida",
