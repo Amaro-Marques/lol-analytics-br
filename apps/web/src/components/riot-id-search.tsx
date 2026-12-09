@@ -56,7 +56,8 @@ export function RiotIdSearch({
           required
           defaultValue={defaultRiotId}
           aria-describedby={hero ? hintId : undefined}
-          className={`${fieldClass} min-w-0 flex-1 ${hero ? "h-13 px-4 text-lg" : "h-9 px-3 text-sm"}`}
+          // No hero a linha é coluna abaixo de sm. flex-1 (basis 0%) nesse eixo ignora o h-13.
+          className={`${fieldClass} min-w-0 ${hero ? "h-13 px-4 text-lg sm:flex-1" : "h-9 flex-1 px-3 text-sm"}`}
         />
 
         <label htmlFor={`${id}-regiao`} className="sr-only">
