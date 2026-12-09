@@ -57,7 +57,8 @@ export function RiotIdSearch({
           required
           defaultValue={defaultRiotId}
           aria-describedby={hero ? hintId : undefined}
-          // Hero: flex-1 só no sm+, senão a coluna zera a altura. Barra: 44px/16px no celular.
+          // Hero: a linha é coluna abaixo de sm, e flex-1 (basis 0%) nesse eixo ignora o h-13.
+          // Barra: 44px/16px no celular.
           className={`${fieldClass} min-w-0 ${hero ? "h-13 px-4 text-lg sm:flex-1" : "h-11 flex-1 px-3 text-base sm:h-9 sm:text-sm"}`}
         />
 

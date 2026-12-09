@@ -26,6 +26,21 @@ describe("jobIdFor", () => {
     expect(shallow).toBe(deep);
   });
 
+  it("distingue a coleta de ids pela profundidade", () => {
+    const shallow = jobIdFor({
+      name: "match-ids",
+      data: { region: "br1", puuid: "abc-DEF_1", depth: 0 },
+    });
+    const deep = jobIdFor({
+      name: "match-ids",
+      data: { region: "br1", puuid: "abc-DEF_1", depth: 1 },
+    });
+
+    expect(shallow).toBe("match-ids|br1|abc-DEF_1|0");
+    expect(deep).toBe("match-ids|br1|abc-DEF_1|1");
+    expect(shallow).not.toBe(deep);
+  });
+
   it("não deixa uma coleta de ids e uma partida colidirem", () => {
     const matchIds = jobIdFor({
       name: "match-ids",

@@ -38,14 +38,15 @@ O site fica em http://localhost:3000. A API de saúde responde em `/api/health`.
 
 ## Comandos principais
 
-| Comando                             | O que faz                                             |
-| ----------------------------------- | ----------------------------------------------------- |
-| `pnpm dev:web`                      | Site em modo de desenvolvimento                       |
-| `pnpm dev:worker`                   | Worker de ingestão: precisa de Redis e Postgres no ar |
-| `pnpm build`                        | Build de produção do site                             |
-| `pnpm check`                        | Formatação, lint, typecheck e testes                  |
-| `pnpm test`                         | Testes unitários (Vitest)                             |
-| `pnpm --filter @lol/db db:generate` | Gera a migration Drizzle depois de mudar o schema     |
+| Comando                             | O que faz                                                |
+| ----------------------------------- | -------------------------------------------------------- |
+| `pnpm dev:web`                      | Site em modo de desenvolvimento                          |
+| `pnpm dev:worker`                   | Worker de ingestão: precisa de Redis e Postgres no ar    |
+| `pnpm build`                        | Build de produção do site                                |
+| `pnpm check`                        | Formatação, lint, typecheck e testes                     |
+| `pnpm test`                         | Testes unitários (Vitest)                                |
+| `pnpm test:e2e`                     | Smoke E2E (Playwright). Exige Postgres e o build do site |
+| `pnpm --filter @lol/db db:generate` | Gera a migration Drizzle depois de mudar o schema        |
 
 ## Estrutura
 
