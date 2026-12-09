@@ -48,6 +48,8 @@ interface MetaPageProps {
     sort?: string | string[];
     /** Direção: asc ou desc. Sem sort válido, é ignorada. */
     dir?: string | string[];
+    /** Coluna que o formulário do celular mostrou. Se `sort` mudou, `dir` volta ao padrão. */
+    sortAtual?: string | string[];
   }>;
 }
 

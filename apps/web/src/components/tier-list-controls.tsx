@@ -80,7 +80,7 @@ export function TierListControls({
             autoComplete="off"
             enterKeyHint="search"
             spellCheck={false}
-            className={`${fieldClass} h-10 min-w-0 flex-1 px-3 text-sm`}
+            className={`${fieldClass} h-10 min-w-0 flex-1 px-3 text-base sm:text-sm`}
           />
           <button type="submit" className={`${primaryButtonClass} h-10 shrink-0 px-4 text-sm`}>
             Buscar
@@ -89,6 +89,8 @@ export function TierListControls({
 
         <form method="get" action="/meta" className="flex flex-wrap items-end gap-2 lg:hidden">
           <input type="hidden" name="lane" value={lane} />
+          {/* Sem JS o select de direção não muda junto com a coluna. O servidor compara com este valor. */}
+          <input type="hidden" name="sortAtual" value={sort} />
           {q === "" ? null : <input type="hidden" name="q" value={q} />}
           <div className="flex min-w-40 flex-1 flex-col gap-1">
             <label htmlFor="tier-ordenar" className="text-xs font-medium text-mist">

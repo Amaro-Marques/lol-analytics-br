@@ -32,6 +32,32 @@ describe("parseTierListParams", () => {
     expect(parseTierListParams({ sort: "nao-existe", dir: "desc" })).toEqual(padrao);
   });
 
+  it("ao trocar a coluna no formulário, volta à direção padrão da coluna nova", () => {
+    expect(parseTierListParams({ sort: "campeao", dir: "desc", sortAtual: "vitorias" })).toEqual({
+      q: "",
+      sort: "campeao",
+      dir: "asc",
+    });
+    expect(parseTierListParams({ sort: "jogos", dir: "asc", sortAtual: "piso" })).toEqual({
+      q: "",
+      sort: "jogos",
+      dir: "desc",
+    });
+  });
+
+  it("mantém dir quando a coluna não muda, e quando o link não manda sortAtual", () => {
+    expect(parseTierListParams({ sort: "vitorias", dir: "asc", sortAtual: "vitorias" })).toEqual({
+      q: "",
+      sort: "vitorias",
+      dir: "asc",
+    });
+    expect(parseTierListParams({ sort: "campeao", dir: "desc" })).toEqual({
+      q: "",
+      sort: "campeao",
+      dir: "desc",
+    });
+  });
+
   it("usa a direção padrão da coluna quando dir falta ou é inválido", () => {
     expect(parseTierListParams({ sort: "campeao" })).toEqual({
       q: "",

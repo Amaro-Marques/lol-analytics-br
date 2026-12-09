@@ -51,12 +51,13 @@ export function laneSlug(role: string): string {
 const SLUG_OVERRIDES: Readonly<Record<string, string>> = { MonkeyKing: "wukong" };
 
 /**
- * Só letras e números, sem acento e em minúsculas: "Kai'Sa" vira "kaisa". A busca da tier list
- * usa a mesma regra.
+ * Só letras e números, sem acento e em minúsculas: "Kai'Sa" vira "kaisa". "&" vira "e", para
+ * "Nunu & Willump" bater com "Nunu e Willump". A busca da tier list usa a mesma regra.
  */
 export function normalizeChampionText(text: string): string {
   return text
     .normalize("NFD")
+    .replace(/&/g, "e")
     .replace(/[^A-Za-z0-9]/g, "")
     .toLowerCase();
 }
