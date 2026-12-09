@@ -14,6 +14,20 @@ export class RiotApiError extends Error {
   }
 }
 
+/**
+ * O limiter não concedeu a vaga dentro de `maxWaitMs`, antes de chamar a Riot.
+ * Status 429 para a fila tratar como limite (não permanente). `local` distingue da resposta da Riot.
+ */
+export class RiotBusyError extends RiotApiError {
+  readonly local = true as const;
+
+  constructor(path = "") {
+    super(429, path);
+    this.name = "RiotBusyError";
+    this.message = "Muitas consultas agora. Tente de novo em alguns segundos.";
+  }
+}
+
 /** Falha de rede (sem resposta HTTP) depois de esgotar as tentativas. */
 export class RiotNetworkError extends Error {
   readonly path: string;

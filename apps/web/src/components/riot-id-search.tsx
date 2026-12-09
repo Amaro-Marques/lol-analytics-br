@@ -1,4 +1,5 @@
 import { ENABLED_REGION_IDS, REGIONS } from "@lol/shared/regions";
+import { BarRegionSelect } from "./bar-region-select";
 import { fieldClass, primaryButtonClass } from "./ui";
 
 /** Para onde a busca leva: o perfil ou a partida ao vivo do Riot ID. */
@@ -56,29 +57,34 @@ export function RiotIdSearch({
           required
           defaultValue={defaultRiotId}
           aria-describedby={hero ? hintId : undefined}
-          // No hero a linha é coluna abaixo de sm. flex-1 (basis 0%) nesse eixo ignora o h-13.
-          className={`${fieldClass} min-w-0 ${hero ? "h-13 px-4 text-lg sm:flex-1" : "h-9 flex-1 px-3 text-sm"}`}
+          // Hero: a linha é coluna abaixo de sm, e flex-1 (basis 0%) nesse eixo ignora o h-13.
+          // Barra: 44px/16px no celular.
+          className={`${fieldClass} min-w-0 ${hero ? "h-13 px-4 text-lg sm:flex-1" : "h-11 flex-1 px-3 text-base sm:h-9 sm:text-sm"}`}
         />
 
-        <label htmlFor={`${id}-regiao`} className="sr-only">
+        <label id={`${id}-regiao-rotulo`} htmlFor={`${id}-regiao`} className="sr-only">
           Região
         </label>
-        <select
-          id={`${id}-regiao`}
-          name="region"
-          defaultValue={defaultRegion}
-          className={`${fieldClass} ${hero ? "h-13 px-3 text-base sm:w-44" : "h-9 px-2 text-sm"}`}
-        >
-          {ENABLED_REGION_IDS.map((regionId) => (
-            <option key={regionId} value={regionId}>
-              {hero ? REGIONS[regionId].label : regionId.toUpperCase()}
-            </option>
-          ))}
-        </select>
+        {hero ? (
+          <select
+            id={`${id}-regiao`}
+            name="region"
+            defaultValue={defaultRegion}
+            className={`${fieldClass} h-13 px-3 text-base sm:w-44`}
+          >
+            {ENABLED_REGION_IDS.map((regionId) => (
+              <option key={regionId} value={regionId}>
+                {REGIONS[regionId].label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <BarRegionSelect id={`${id}-regiao`} defaultRegion={defaultRegion} />
+        )}
 
         <button
           type="submit"
-          className={`${primaryButtonClass} ${hero ? "h-13 px-7 text-base" : "h-9 px-3 text-sm"}`}
+          className={`${primaryButtonClass} ${hero ? "h-13 px-7 text-base" : "h-11 px-3 text-base sm:h-9 sm:text-sm"}`}
         >
           {hero ? (destination === "ao-vivo" ? "Ver partida" : "Buscar") : "Buscar"}
         </button>

@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Cliente da Riot API: rate limit por região e método, retry, prioridade e schemas Zod.",
+  "description": "Cliente da Riot API: rate limit por host e método, retry, prioridade e schemas Zod.",
   "exports": {
     "./client": "./src/client.ts",
     "./ddragon": "./src/ddragon.ts",
     "./errors": "./src/errors.ts",
+    "./limiter": "./src/limiter.ts",
     "./schemas": "./src/schemas.ts"
   },
   "scripts": {

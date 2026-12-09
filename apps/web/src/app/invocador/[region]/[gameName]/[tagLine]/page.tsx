@@ -6,6 +6,7 @@ import { isRegionId, REGIONS, type RegionId } from "@lol/shared/regions";
 import { ProfilePageLoading } from "@/components/page-loading";
 import { ProfileView } from "@/components/profile-view";
 import { StatusPanel } from "@/components/status-panel";
+import { SummonerMissing } from "@/components/summoner-missing";
 import { loadChampionIndex, profileIconUrl, type ChampionInfo } from "@/lib/ddragon";
 import { isLiveGameEnabled } from "@/lib/live-game";
 import { decodeRiotIdSegment, loadProfile, parseRiotId, type Profile } from "@/lib/profile";
@@ -22,13 +23,22 @@ interface ProfilePageProps {
 }
 
 export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
-  const { gameName, tagLine } = await params;
+  const { region: regionParam, gameName, tagLine } = await params;
+  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
-  return {
-    title: riotId
-      ? `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
-      : "Invocador | LoL Analytics BR",
-  };
+  const title = riotId
+    ? `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
+    : "Invocador | LoL Analytics BR";
+  if (region === null || riotId === null) return { title };
+
+  try {
+    await loadProfile(region, riotId.gameName, riotId.tagLine);
+  } catch (error) {
+    if (error instanceof RiotApiError && error.status === 404) {
+      return { title, robots: { index: false } };
+    }
+  }
+  return { title };
 }
 
 export default async function ProfilePage({ params }: ProfilePageProps) {
@@ -57,8 +67,18 @@ async function ProfileContent({
   try {
     profile = await loadProfile(region, gameName, tagLine);
   } catch (error) {
-    // Conta inexistente vira 404. Qualquer outra falha mostra o aviso e vai para o log do servidor.
-    if (error instanceof RiotApiError && error.status === 404) notFound();
+    // Conta inexistente. O notFound() genérico não recebe o Riot ID buscado. A resposta já
+    // começou no Suspense do esqueleto, então o HTTP continua 200, como o notFound() daqui faria.
+    if (error instanceof RiotApiError && error.status === 404) {
+      return (
+        <SummonerMissing
+          region={region}
+          gameName={gameName}
+          tagLine={tagLine}
+          destination="perfil"
+        />
+      );
+    }
     console.error("Falha ao carregar o perfil", { region, status: errorStatus(error), error });
     const failure = riotFailure(error);
     return <StatusPanel title={failure.title} detail={failure.detail} alert />;
