@@ -2,7 +2,7 @@ import { parseServerEnv } from "@lol/shared/env";
 import { isRegionId, type RegionId } from "@lol/shared/regions";
 
 /**
- * Regiões que o site atende. Servir é ingerir: a lista é `INGEST_REGIONS`, já validada no boot.
+ * Regiões que o site atende (decisão 031). Servir é ingerir: a lista é `INGEST_REGIONS`, já validada no boot.
  * O resultado fica memoizado pelo valor da variável. Em produção ela não muda; a chave existe
  * para uma leitura nova quando o valor muda no mesmo processo (os testes).
  */

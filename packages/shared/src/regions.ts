@@ -6,7 +6,7 @@
  *   (ACCOUNT-V1, MATCH-V5...): americas, asia, europe ou sea.
  * - `enabled` é a trava de código: só fica ligado o que tem cluster e limites conferidos.
  *   O cluster `sea` permanece desligado até a confirmação do roteamento (decisão 004).
- *   Para o site atender uma região habilitada, inclua o id em `INGEST_REGIONS`.
+ *   Para o site atender uma região habilitada, inclua o id em `INGEST_REGIONS` (decisão 031).
  *
  * Lista de plataformas conferida na documentação oficial (developer.riotgames.com/docs/lol)
  * em 2026-12-05. O mapeamento plataforma -> cluster segue a documentação de roteamento e
