@@ -57,6 +57,42 @@ function isApexTier(tier: Tier): tier is ApexTier {
   return (APEX_TIERS as readonly Tier[]).includes(tier);
 }
 
+function isFresh(last: Date | null, now: Date, refreshAfterMs: number): boolean {
+  return last !== null && now.getTime() - last.getTime() < refreshAfterMs;
+}
+
+/**
+ * Enfileira a coleta de ids dos participantes já gravados. Pula quem está fresco nesta
+ * profundidade, para não chamar `getMatchIds` de novo dentro da janela.
+ */
+async function expandStoredMatches(
+  deps: HandlerDeps,
+  region: RegionId,
+  matchIds: readonly string[],
+  childDepth: number,
+  now: Date,
+): Promise<void> {
+  const seen = new Set<string>();
+  for (const matchId of matchIds) {
+    const puuids = await listParticipantPuuids(deps.db, matchId);
+    for (const puuid of puuids) {
+      if (seen.has(puuid)) continue;
+      seen.add(puuid);
+      const last = await getLastFetchedAt(
+        deps.db,
+        region,
+        MATCH_IDS_KIND,
+        matchIdsScope(puuid, childDepth),
+      );
+      if (isFresh(last, now, deps.config.refreshAfterMs)) continue;
+      await deps.enqueue({
+        name: "match-ids",
+        data: { region, puuid, depth: childDepth },
+      });
+    }
+  }
+}
+
 /** Elos a semear: do mínimo configurado até Challenger. */
 export function tiersFrom(minTier: Tier): Tier[] {
   const start = TIERS.indexOf(minTier);
@@ -162,10 +198,10 @@ export type MatchIdsResult =
 
 /**
  * Busca os ids recentes de um jogador (ranqueada solo/duo, dentro da janela) e enfileira as
- * partidas que ainda não estão gravadas. O marco de "já buscado" só é gravado depois que a fila
- * aceita esses jobs, e o escopo é `puuid|profundidade`: se o enfileiramento falhar, a próxima
- * tentativa busca de novo, e outra profundidade não conta como fresca. Não repete a busca da
- * mesma profundidade antes de `refreshAfterMs`.
+ * partidas que ainda não estão gravadas. Partida já no banco não pede o detalhe de novo: se esta
+ * profundidade ainda expande, os participantes que não estão frescos no nível filho entram na
+ * fila. O marco de "já buscado" só é gravado depois que a fila aceita esses jobs, e o escopo é
+ * `puuid|profundidade`. Não repete a busca da mesma profundidade antes de `refreshAfterMs`.
  */
 export async function handleMatchIds(
   deps: HandlerDeps,
@@ -176,9 +212,7 @@ export async function handleMatchIds(
   const now = deps.now();
   const scope = matchIdsScope(input.puuid, input.depth);
   const last = await getLastFetchedAt(deps.db, input.region, MATCH_IDS_KIND, scope);
-  if (last !== null && now.getTime() - last.getTime() < deps.config.refreshAfterMs) {
-    return { status: "fresh" };
-  }
+  if (isFresh(last, now, deps.config.refreshAfterMs)) return { status: "fresh" };
 
   const ids = await deps.riot.getMatchIds({
     region: input.region,
@@ -197,6 +231,13 @@ export async function handleMatchIds(
       name: "match",
       data: { region: input.region, matchId, depth: input.depth },
     });
+  }
+  // Partida já gravada por um nível mais fundo não pede o detalhe de novo. Se esta profundidade
+  // ainda expande, os participantes que não estão frescos no nível filho entram na fila.
+  const childDepth = input.depth + 1;
+  if (childDepth <= deps.config.maxDepth) {
+    const stored = ids.filter((matchId) => existing.has(matchId));
+    await expandStoredMatches(deps, input.region, stored, childDepth, now);
   }
   await markFetched(deps.db, input.region, MATCH_IDS_KIND, scope, now);
   return { status: "queued", found: ids.length, queued: missing.length };

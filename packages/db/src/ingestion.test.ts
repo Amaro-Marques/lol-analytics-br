@@ -1,7 +1,8 @@
 import { PGlite } from "@electric-sql/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -230,5 +231,27 @@ describe("ingestion_state", () => {
     await markFetched(db, "br1", MATCH_IDS_KIND, "puuid-1", second);
 
     expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "puuid-1")).toEqual(second);
+  });
+
+  it("a migration 0007 apaga o marco antigo de match_ids e preserva o escopo com profundidade", async () => {
+    const db = await createTestDb();
+    const at = new Date("2026-12-05T10:00:00Z");
+    await markFetched(db, "br1", MATCH_IDS_KIND, "puuid-antigo", at);
+    await markFetched(db, "br1", MATCH_IDS_KIND, "puuid-antigo|0", at);
+    await markFetched(db, "br1", "ladder_seed", "DIAMOND", at);
+
+    const migrationPath = fileURLToPath(
+      new URL("../migrations/0007_legacy_match_id_scopes.sql", import.meta.url),
+    );
+    const statement = readFileSync(migrationPath, "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("--"))
+      .join("\n");
+    await db.execute(sql.raw(statement));
+
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "puuid-antigo")).toBeNull();
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "puuid-antigo|0")).toEqual(at);
+    expect(await getLastFetchedAt(db, "br1", "ladder_seed", "DIAMOND")).toEqual(at);
   });
 });
