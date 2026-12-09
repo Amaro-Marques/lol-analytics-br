@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { MIN_SAMPLE_GAMES } from "@lol/shared/stats";
 import { RoleTabs, TIER_STYLE } from "@/components/meta-ui";
-import { MetaPageLoading } from "@/components/page-loading";
 import { TierListControls, TierListEmpty } from "@/components/tier-list-controls";
 import { TierTable } from "@/components/tier-table";
 import { mainClass, pageTitleClass } from "@/components/ui";
@@ -60,11 +59,9 @@ export default async function MetaPage({ searchParams }: MetaPageProps) {
   const legacyHref = tierListHrefFromPosicao(params.posicao, parseTierListParams(params));
   if (legacyHref !== undefined) permanentRedirect(legacyHref);
 
-  return (
-    <Suspense fallback={<MetaPageLoading />}>
-      <MetaContent searchParams={searchParams} />
-    </Suspense>
-  );
+  // Sem Suspense: com fallback, o Next deixa o conteúdo num div hidden e só o revela com
+  // JavaScript. Sem JS a tier list não apareceria (CA9). A página espera os dados e devolve o HTML.
+  return MetaContent({ searchParams: Promise.resolve(params) });
 }
 
 async function MetaContent({ searchParams }: MetaPageProps) {
