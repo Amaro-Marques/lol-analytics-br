@@ -1,14 +1,23 @@
 import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
-import { Suspense } from "react";
+import type { ReactNode } from "react";
 import { MIN_SAMPLE_GAMES } from "@lol/shared/stats";
 import { RoleTabs, TIER_STYLE } from "@/components/meta-ui";
-import { MetaPageLoading } from "@/components/page-loading";
+import { TierListControls, TierListEmpty } from "@/components/tier-list-controls";
 import { TierTable } from "@/components/tier-table";
 import { mainClass, pageTitleClass } from "@/components/ui";
 import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
 import { latestPatch, statsForPatch } from "@/lib/meta";
-import { roleFromLane, tierListHref } from "@/lib/meta-routes";
+import { laneSlug, roleFromLane, tierListHref } from "@/lib/meta-routes";
+import { championLabel, filterChampionsByQuery, sortTierRows } from "@/lib/tier-list-filter";
+import {
+  nextSortState,
+  parseTierListParams,
+  tierListHrefFromPosicao,
+  tierListQuery,
+  type TierListState,
+  type TierSort,
+} from "@/lib/tier-list-params";
 import {
   groupByRole,
   ROLE_LABELS,
@@ -16,6 +25,7 @@ import {
   TIER_BANDS,
   TIER_FLOOR_TOOLTIP,
   tierRows,
+  type TieredRow,
 } from "@/lib/meta-view";
 
 /** Renderiza por requisição; as consultas ao banco têm cache de uma hora em lib/meta.ts. */
@@ -32,6 +42,12 @@ interface MetaPageProps {
     lane?: string | string[];
     /** Forma antiga (?posicao=utility), redirecionada para ?lane=. */
     posicao?: string | string[];
+    /** Busca pelo nome do campeão, no máximo 40 caracteres. */
+    q?: string | string[];
+    /** Coluna de ordenação: piso, campeao, vitorias, escolha ou jogos. */
+    sort?: string | string[];
+    /** Direção: asc ou desc. Sem sort válido, é ignorada. */
+    dir?: string | string[];
   }>;
 }
 
@@ -39,21 +55,21 @@ interface MetaPageProps {
 const BAND_LABELS = ["10% melhores", "próximos 20%", "próximos 30%", "próximos 25%", "últimos 15%"];
 
 export default async function MetaPage({ searchParams }: MetaPageProps) {
-  const { posicao } = await searchParams;
-  const legacyRole = roleFromLane(typeof posicao === "string" ? posicao : undefined);
-  if (legacyRole !== undefined) permanentRedirect(tierListHref(legacyRole));
+  const params = await searchParams;
+  const legacyHref = tierListHrefFromPosicao(params.posicao, parseTierListParams(params));
+  if (legacyHref !== undefined) permanentRedirect(legacyHref);
 
-  return (
-    <Suspense fallback={<MetaPageLoading />}>
-      <MetaContent searchParams={searchParams} />
-    </Suspense>
-  );
+  // Sem Suspense: com fallback, o Next deixa o conteúdo num div hidden e só o revela com
+  // JavaScript. Sem JS a tier list não apareceria (CA9). A página espera os dados e devolve o HTML.
+  return MetaContent({ searchParams: Promise.resolve(params) });
 }
 
 async function MetaContent({ searchParams }: MetaPageProps) {
-  const [{ lane, posicao }, patch] = await Promise.all([searchParams, latestPatch()]);
-  const legacyRole = roleFromLane(typeof posicao === "string" ? posicao : undefined);
-  if (legacyRole !== undefined) permanentRedirect(tierListHref(legacyRole));
+  const [params, patch] = await Promise.all([searchParams, latestPatch()]);
+  const state = parseTierListParams(params);
+  const legacyHref = tierListHrefFromPosicao(params.posicao, state);
+  if (legacyHref !== undefined) permanentRedirect(legacyHref);
+  const { lane } = params;
   const [rows, champions] = await Promise.all([
     patch === null ? [] : statsForPatch(patch),
     patch === null ? Promise.resolve(new Map<number, ChampionInfo>()) : loadChampionIndex(patch),
@@ -102,21 +118,25 @@ async function MetaContent({ searchParams }: MetaPageProps) {
         </div>
       ) : (
         <>
-          <RoleTabs
-            label="Posição"
-            selected={role}
-            tabs={groups.map((item) => ({
-              role: item.role,
-              label: ROLE_LABELS[item.role] ?? item.role,
-              href: tierListHref(item.role),
-            }))}
-          />
-          <TierTable
+          <FilteredTierList
             role={role}
-            roleLabel={ROLE_LABELS[role] ?? role}
             rows={tierRows(group.rows)}
             champions={champions}
-            minSampleGames={MIN_SAMPLE_GAMES}
+            state={state}
+            tabs={
+              <RoleTabs
+                label="Posição"
+                selected={role}
+                tabs={groups.map((item) => ({
+                  role: item.role,
+                  label: ROLE_LABELS[item.role] ?? item.role,
+                  href: tierListHref(
+                    item.role,
+                    tierListQuery({ q: state.q, sort: state.sort, dir: state.dir }),
+                  ),
+                }))}
+              />
+            }
           />
           <p className="max-w-3xl text-sm leading-relaxed text-mist">
             O tier vem da posição no ranking do piso ({TIER_FLOOR_TOOLTIP}), que desconta a
@@ -126,5 +146,62 @@ async function MetaContent({ searchParams }: MetaPageProps) {
         </>
       )}
     </main>
+  );
+}
+
+/** Busca, abas, status e tabela de uma posição já escolhida. */
+function FilteredTierList({
+  role,
+  rows,
+  champions,
+  state,
+  tabs,
+}: {
+  readonly role: string;
+  readonly rows: readonly TieredRow[];
+  readonly champions: ReadonlyMap<number, ChampionInfo>;
+  readonly state: TierListState;
+  readonly tabs: ReactNode;
+}) {
+  const roleLabel = ROLE_LABELS[role] ?? role;
+  const filtered = sortTierRows(
+    filterChampionsByQuery(rows, champions, state.q),
+    state.sort,
+    state.dir,
+    (row) => championLabel(row.championId, champions),
+  );
+  const clearHref = tierListHref(role, tierListQuery({ sort: state.sort, dir: state.dir }));
+  const hrefFor = (column: TierSort) =>
+    tierListHref(role, tierListQuery({ q: state.q, ...nextSortState(state, column) }));
+
+  return (
+    <>
+      <TierListControls
+        lane={laneSlug(role)}
+        roleLabel={roleLabel}
+        q={state.q}
+        sort={state.sort}
+        dir={state.dir}
+        resultCount={filtered.length}
+        clearHref={clearHref}
+      >
+        {tabs}
+      </TierListControls>
+      {filtered.length === 0 ? (
+        <TierListEmpty roleLabel={roleLabel} q={state.q} clearHref={clearHref} />
+      ) : (
+        <TierTable
+          role={role}
+          roleLabel={roleLabel}
+          rows={filtered}
+          champions={champions}
+          minSampleGames={MIN_SAMPLE_GAMES}
+          sort={state.sort}
+          dir={state.dir}
+          q={state.q}
+          hrefFor={hrefFor}
+        />
+      )}
+    </>
   );
 }

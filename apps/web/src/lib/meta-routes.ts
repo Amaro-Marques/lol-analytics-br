@@ -50,8 +50,11 @@ export function laneSlug(role: string): string {
 /** Ids do Data Dragon que não servem de endereço: o Wukong é MonkeyKing no Data Dragon. */
 const SLUG_OVERRIDES: Readonly<Record<string, string>> = { MonkeyKing: "wukong" };
 
-/** Só letras e números, sem acento e em minúsculas: "Kai'Sa" vira "kaisa". */
-function normalize(text: string): string {
+/**
+ * Só letras e números, sem acento e em minúsculas: "Kai'Sa" vira "kaisa". A busca da tier list
+ * usa a mesma regra.
+ */
+export function normalizeChampionText(text: string): string {
   return text
     .normalize("NFD")
     .replace(/[^A-Za-z0-9]/g, "")
@@ -85,13 +88,13 @@ export function resolveChampion(
     return champions.size === 0 ? { id, slug: param } : null;
   }
 
-  const wanted = normalize(decodeURIComponent(param));
+  const wanted = normalizeChampionText(decodeURIComponent(param));
   if (wanted === "") return null;
   for (const [id, info] of champions) {
     if (
       championSlug(info) === wanted ||
-      normalize(info.ddragonId) === wanted ||
-      normalize(info.name) === wanted
+      normalizeChampionText(info.ddragonId) === wanted ||
+      normalizeChampionText(info.name) === wanted
     ) {
       return { id, slug: championSlug(info) };
     }
@@ -115,7 +118,18 @@ export function championHref(
   return `${path}${lane}${search}`;
 }
 
-/** Link da tier list numa posição. */
-export function tierListHref(role: string): string {
-  return `/meta?lane=${laneSlug(role)}`;
+/**
+ * Link da tier list numa posição. `query` leva a busca e a ordenação; `lane` da query é trocado
+ * pela rota desta posição, para a troca de aba não voltar para a rota anterior.
+ */
+export function tierListHref(role: string, query?: URLSearchParams): string {
+  const params = new URLSearchParams();
+  params.set("lane", laneSlug(role));
+  if (query !== undefined) {
+    for (const [key, value] of query) {
+      if (key === "lane") continue;
+      params.append(key, value);
+    }
+  }
+  return `/meta?${params.toString()}`;
 }
