@@ -70,7 +70,7 @@ export function RiotIdSearch({
         >
           {ENABLED_REGION_IDS.map((regionId) => (
             <option key={regionId} value={regionId}>
-              {hero ? REGIONS[regionId].label : regionId.toUpperCase()}
+              {REGIONS[regionId].label}
             </option>
           ))}
         </select>

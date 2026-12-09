@@ -6,6 +6,7 @@ import { RiotApiError } from "@lol/riot/errors";
 import { isRegionId, REGIONS, type RegionId } from "@lol/shared/regions";
 import { LiveGameLoading, LiveGameView } from "@/components/live-game-view";
 import { StatusPanel } from "@/components/status-panel";
+import { SummonerMissing } from "@/components/summoner-missing";
 import { linkClass, mainBaseClass, pageTitleClass } from "@/components/ui";
 import { isLiveGameEnabled, resolveAccount, type ResolvedAccount } from "@/lib/live-game";
 import { decodeRiotIdSegment, parseRiotId, type RiotIdParts } from "@/lib/profile";
@@ -79,7 +80,17 @@ async function LiveGameContent({
   try {
     account = await resolveAccount(region, riotId.gameName, riotId.tagLine);
   } catch (error) {
-    if (error instanceof RiotApiError && error.status === 404) notFound();
+    // O notFound() genérico não mostra o Riot ID buscado.
+    if (error instanceof RiotApiError && error.status === 404) {
+      return (
+        <SummonerMissing
+          region={region}
+          gameName={riotId.gameName}
+          tagLine={riotId.tagLine}
+          destination="ao-vivo"
+        />
+      );
+    }
     console.error("Falha ao resolver o Riot ID da partida ao vivo", { region, error });
     const failure = riotFailure(error);
     return <StatusPanel title={failure.title} detail={failure.detail} alert />;

@@ -16,8 +16,8 @@ export const panelClass = "rounded-xl border border-line bg-panel";
 export const linkClass = `rounded-sm text-parchment underline decoration-line underline-offset-4 hover:decoration-gold-soft hover:text-gold-soft ${focusRing}`;
 
 export const fieldClass =
-  "rounded-md border border-line bg-raised text-parchment placeholder:text-mist " +
-  `hover:border-mist/50 ${focusRing}`;
+  "rounded-md border border-field-line bg-raised text-parchment placeholder:text-mist " +
+  `hover:border-mist ${focusRing}`;
 
 export const primaryButtonClass = `rounded-md bg-gold font-semibold text-ink hover:bg-gold-soft ${focusRing}`;
 

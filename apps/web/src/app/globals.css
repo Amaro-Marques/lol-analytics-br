@@ -10,6 +10,8 @@
   --color-panel: #121722;
   --color-raised: #1a2130;
   --color-line: #252e3f;
+  /* Borda dos campos. `line` continua nos painéis: contra o fundo do campo ela fica em ~1,2:1. */
+  --color-field-line: #6e809a;
   --color-parchment: #e6e9ef;
   --color-mist: #8f9aac;
   --color-gold: #c8aa6e;
