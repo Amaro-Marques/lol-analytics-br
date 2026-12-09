@@ -1,4 +1,5 @@
-import { ENABLED_REGION_IDS, REGIONS } from "@lol/shared/regions";
+import { REGIONS } from "@lol/shared/regions";
+import { getDefaultRegion, getServedRegions } from "@/lib/regions";
 import { BarRegionSelect } from "./bar-region-select";
 import { fieldClass, primaryButtonClass } from "./ui";
 
@@ -13,7 +14,7 @@ interface RiotIdSearchProps {
   readonly id: string;
   /** Valor digitado, para a página de erro devolver o que a pessoa escreveu. */
   readonly defaultRiotId?: string;
-  /** Região já escolhida. Precisa ser uma opção da lista. */
+  /** Região já escolhida. Se não estiver na lista servida, cai na primeira. */
   readonly defaultRegion?: string;
 }
 
@@ -26,10 +27,12 @@ export function RiotIdSearch({
   destination = "perfil",
   id,
   defaultRiotId,
-  defaultRegion = "br1",
+  defaultRegion,
 }: RiotIdSearchProps) {
   const hero = variant === "hero";
   const hintId = `${id}-dica`;
+  const served = getServedRegions();
+  const selected = served.find((regionId) => regionId === defaultRegion) ?? getDefaultRegion();
 
   return (
     <form
@@ -69,17 +72,17 @@ export function RiotIdSearch({
           <select
             id={`${id}-regiao`}
             name="region"
-            defaultValue={defaultRegion}
+            defaultValue={selected}
             className={`${fieldClass} h-13 px-3 text-base sm:w-44`}
           >
-            {ENABLED_REGION_IDS.map((regionId) => (
+            {served.map((regionId) => (
               <option key={regionId} value={regionId}>
                 {REGIONS[regionId].label}
               </option>
             ))}
           </select>
         ) : (
-          <BarRegionSelect id={`${id}-regiao`} defaultRegion={defaultRegion} />
+          <BarRegionSelect id={`${id}-regiao`} defaultRegion={selected} regions={served} />
         )}
 
         <button
