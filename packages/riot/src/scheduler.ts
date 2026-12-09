@@ -1,29 +1,31 @@
+import { isRegionId } from "@lol/shared/regions";
+import { RiotBusyError } from "./errors";
+import { isKnownRiotMethod, limitScopeFor } from "./limit-scope";
+import type { Priority, RateLimiter, SlotRequest } from "./limiter";
 import { DEFAULT_WINDOWS, RateBucket, type RateWindow } from "./rate-limit";
 
-/** `user` (busca, live game) sai antes de `ingest` (ingestão em lote). */
-export type Priority = "user" | "ingest";
+export type { Priority, SlotRequest } from "./limiter";
 
-const PRIORITY_ORDER: Record<Priority, number> = { user: 0, ingest: 1 };
+const PRIORITY_ORDER: Record<Priority, number> = { user: 0, "user-bulk": 1, ingest: 2 };
 
-export interface SlotRequest {
-  /** Plataforma (ex.: `br1`). Cada região tem seus próprios limites. */
+interface Waiter {
   readonly region: string;
-  /** Template do endpoint (ex.: `match-v5/match`). Limites de método são por endpoint. */
   readonly method: string;
   readonly priority: Priority;
-}
-
-interface Waiter extends SlotRequest {
   readonly seq: number;
+  /** Epoch em ms. Ausente: espera sem prazo. */
+  readonly deadline: number | undefined;
   readonly grant: () => void;
+  readonly reject: (error: RiotBusyError) => void;
 }
 
 /**
- * Concede chamadas à Riot respeitando o bucket de app (uma por região) e o de método (uma por
- * região e endpoint). Entre os pedidos prontos, vence a prioridade; dentro da mesma prioridade,
- * a ordem de chegada. Um método bloqueado não segura os outros.
+ * Limiter em memória. Cada bucket é a string de escopo recebida em `observe*`/`block*`,
+ * ou a que `acquire` deriva da plataforma e do método (`p:br1`, `r:americas`).
+ * Entre os pedidos prontos, vence a prioridade; dentro da mesma prioridade, a ordem de chegada.
+ * Um método bloqueado não segura os outros.
  */
-export class RequestScheduler {
+export class RequestScheduler implements RateLimiter {
   private readonly appBuckets = new Map<string, RateBucket>();
   private readonly methodBuckets = new Map<string, RateBucket>();
   private readonly waiters: Waiter[] = [];
@@ -37,29 +39,38 @@ export class RequestScheduler {
 
   /** Resolve quando a chamada já foi contabilizada nos buckets e pode ser enviada. */
   acquire(request: SlotRequest): Promise<void> {
-    return new Promise<void>((grant) => {
-      this.waiters.push({ ...request, seq: this.seq++, grant });
+    return new Promise<void>((grant, reject) => {
+      const deadline = request.maxWaitMs === undefined ? undefined : this.now() + request.maxWaitMs;
+      this.waiters.push({
+        region: request.region,
+        method: request.method,
+        priority: request.priority,
+        seq: this.seq++,
+        deadline,
+        grant,
+        reject,
+      });
       this.pump();
     });
   }
 
-  observeAppLimit(region: string, windows: readonly RateWindow[]): void {
-    this.appBucket(region).setWindows(windows);
+  observeAppLimit(scope: string, windows: readonly RateWindow[]): void {
+    this.appBucket(scope).setWindows(windows);
     this.pump();
   }
 
-  observeMethodLimit(region: string, method: string, windows: readonly RateWindow[]): void {
-    this.methodBucket(region, method).setWindows(windows);
+  observeMethodLimit(scope: string, method: string, windows: readonly RateWindow[]): void {
+    this.methodBucket(scope, method).setWindows(windows);
     this.pump();
   }
 
-  blockApp(region: string, until: number): void {
-    this.appBucket(region).block(until);
+  blockApp(scope: string, until: number): void {
+    this.appBucket(scope).block(until);
     this.pump();
   }
 
-  blockMethod(region: string, method: string, until: number): void {
-    this.methodBucket(region, method).block(until);
+  blockMethod(scope: string, method: string, until: number): void {
+    this.methodBucket(scope, method).block(until);
     this.pump();
   }
 
@@ -80,17 +91,25 @@ export class RequestScheduler {
       const waiter = this.waiters[index];
       if (waiter === undefined) break;
 
-      const readyAt = this.readyAt(waiter, now);
-      if (readyAt > now) {
-        wakeAt = Math.min(wakeAt, readyAt);
-        index += 1;
+      const scope = bucketScope(waiter.region, waiter.method);
+      const readyAt = this.readyAt(scope, waiter.method, now);
+      if (readyAt <= now) {
+        this.appBucket(scope).record(now);
+        this.methodBucket(scope, waiter.method).record(now);
+        this.waiters.splice(index, 1);
+        waiter.grant();
         continue;
       }
 
-      this.appBucket(waiter.region).record(now);
-      this.methodBucket(waiter.region, waiter.method).record(now);
-      this.waiters.splice(index, 1);
-      waiter.grant();
+      if (waiter.deadline !== undefined && waiter.deadline <= now) {
+        this.waiters.splice(index, 1);
+        waiter.reject(new RiotBusyError());
+        continue;
+      }
+
+      wakeAt = Math.min(wakeAt, readyAt);
+      if (waiter.deadline !== undefined) wakeAt = Math.min(wakeAt, waiter.deadline);
+      index += 1;
     }
 
     if (Number.isFinite(wakeAt)) {
@@ -101,24 +120,24 @@ export class RequestScheduler {
     }
   }
 
-  private readyAt(waiter: SlotRequest, now: number): number {
+  private readyAt(scope: string, method: string, now: number): number {
     return Math.max(
-      this.appBucket(waiter.region).nextAvailableAt(now),
-      this.methodBucket(waiter.region, waiter.method).nextAvailableAt(now),
+      this.appBucket(scope).nextAvailableAt(now),
+      this.methodBucket(scope, method).nextAvailableAt(now),
     );
   }
 
-  private appBucket(region: string): RateBucket {
-    let bucket = this.appBuckets.get(region);
+  private appBucket(scope: string): RateBucket {
+    let bucket = this.appBuckets.get(scope);
     if (bucket === undefined) {
       bucket = new RateBucket(DEFAULT_WINDOWS);
-      this.appBuckets.set(region, bucket);
+      this.appBuckets.set(scope, bucket);
     }
     return bucket;
   }
 
-  private methodBucket(region: string, method: string): RateBucket {
-    const key = `${region}|${method}`;
+  private methodBucket(scope: string, method: string): RateBucket {
+    const key = `${scope}|${method}`;
     let bucket = this.methodBuckets.get(key);
     if (bucket === undefined) {
       bucket = new RateBucket(DEFAULT_WINDOWS);
@@ -126,4 +145,16 @@ export class RequestScheduler {
     }
     return bucket;
   }
+}
+
+/** Mesma classe. O nome deixa claro que o limite vale só para este processo. */
+export { RequestScheduler as LocalRateLimiter };
+
+/**
+ * Método conhecido vira escopo de host. Método fora da tabela mantém a string recebida,
+ * para os testes que usam uma chave opaca continuarem válidos.
+ */
+function bucketScope(region: string, method: string): string {
+  if (isRegionId(region) && isKnownRiotMethod(method)) return limitScopeFor(region, method);
+  return region;
 }
