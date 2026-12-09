@@ -23,13 +23,22 @@ interface LiveGamePageProps {
 }
 
 export async function generateMetadata({ params }: LiveGamePageProps): Promise<Metadata> {
-  const { gameName, tagLine } = await params;
+  const { region: regionParam, gameName, tagLine } = await params;
+  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
-  return {
-    title: riotId
-      ? `Partida de ${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
-      : "Partida ao vivo | LoL Analytics BR",
-  };
+  const title = riotId
+    ? `Partida de ${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
+    : "Partida ao vivo | LoL Analytics BR";
+  if (!isLiveGameEnabled() || region === null || riotId === null) return { title };
+
+  try {
+    await resolveAccount(region, riotId.gameName, riotId.tagLine);
+  } catch (error) {
+    if (error instanceof RiotApiError && error.status === 404) {
+      return { title, robots: { index: false } };
+    }
+  }
+  return { title };
 }
 
 /** Partida ao vivo de um Riot ID. Fica desligada enquanto a chave for de desenvolvimento. */

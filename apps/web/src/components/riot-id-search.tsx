@@ -1,4 +1,5 @@
 import { ENABLED_REGION_IDS, REGIONS } from "@lol/shared/regions";
+import { BarRegionSelect } from "./bar-region-select";
 import { fieldClass, primaryButtonClass } from "./ui";
 
 /** Para onde a busca leva: o perfil ou a partida ao vivo do Riot ID. */
@@ -56,25 +57,29 @@ export function RiotIdSearch({
           required
           defaultValue={defaultRiotId}
           aria-describedby={hero ? hintId : undefined}
-          // 16px no celular: o iOS dá zoom ao focar um campo menor. 44px é o alvo de toque.
-          className={`${fieldClass} min-w-0 flex-1 ${hero ? "h-13 px-4 text-lg" : "h-11 px-3 text-base sm:h-9 sm:text-sm"}`}
+          // Hero: flex-1 só no sm+, senão a coluna zera a altura. Barra: 44px/16px no celular.
+          className={`${fieldClass} min-w-0 ${hero ? "h-13 px-4 text-lg sm:flex-1" : "h-11 flex-1 px-3 text-base sm:h-9 sm:text-sm"}`}
         />
 
-        <label htmlFor={`${id}-regiao`} className="sr-only">
+        <label id={`${id}-regiao-rotulo`} htmlFor={`${id}-regiao`} className="sr-only">
           Região
         </label>
-        <select
-          id={`${id}-regiao`}
-          name="region"
-          defaultValue={defaultRegion}
-          className={`${fieldClass} ${hero ? "h-13 px-3 text-base sm:w-44" : "h-11 px-2 text-base sm:h-9 sm:text-sm"}`}
-        >
-          {ENABLED_REGION_IDS.map((regionId) => (
-            <option key={regionId} value={regionId}>
-              {REGIONS[regionId].label}
-            </option>
-          ))}
-        </select>
+        {hero ? (
+          <select
+            id={`${id}-regiao`}
+            name="region"
+            defaultValue={defaultRegion}
+            className={`${fieldClass} h-13 px-3 text-base sm:w-44`}
+          >
+            {ENABLED_REGION_IDS.map((regionId) => (
+              <option key={regionId} value={regionId}>
+                {REGIONS[regionId].label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <BarRegionSelect id={`${id}-regiao`} defaultRegion={defaultRegion} />
+        )}
 
         <button
           type="submit"

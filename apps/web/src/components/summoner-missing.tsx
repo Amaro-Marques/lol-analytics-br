@@ -22,7 +22,6 @@ export function SummonerMissing({
 
   return (
     <main id="conteudo" className={mainClass}>
-      <meta name="robots" content="noindex" />
       <section className={`${panelClass} max-w-2xl p-6`}>
         <h1 className={pageTitleClass}>
           Não encontramos <span translate="no">{riotId}</span> em {REGIONS[region].label}

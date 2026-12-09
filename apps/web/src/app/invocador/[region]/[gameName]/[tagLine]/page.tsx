@@ -23,13 +23,22 @@ interface ProfilePageProps {
 }
 
 export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
-  const { gameName, tagLine } = await params;
+  const { region: regionParam, gameName, tagLine } = await params;
+  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
-  return {
-    title: riotId
-      ? `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
-      : "Invocador | LoL Analytics BR",
-  };
+  const title = riotId
+    ? `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
+    : "Invocador | LoL Analytics BR";
+  if (region === null || riotId === null) return { title };
+
+  try {
+    await loadProfile(region, riotId.gameName, riotId.tagLine);
+  } catch (error) {
+    if (error instanceof RiotApiError && error.status === 404) {
+      return { title, robots: { index: false } };
+    }
+  }
+  return { title };
 }
 
 export default async function ProfilePage({ params }: ProfilePageProps) {
