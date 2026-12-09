@@ -45,3 +45,59 @@ jobs:
 
       - name: Build do site
         run: pnpm build
+
+  # Separado de `check` para o browser não atrasar formatação, lint e testes unitários.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: lol
+          POSTGRES_PASSWORD: lol
+          POSTGRES_DB: lol_analytics
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lol -d lol_analytics"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      RIOT_API_KEY: RGAPI-e2e
+      DATABASE_URL: postgres://lol:lol@localhost:5432/lol_analytics_e2e
+      REDIS_URL: redis://localhost:6379
+      INGEST_REGIONS: br1
+      INGEST_MIN_TIER: DIAMOND
+      LIVE_GAME_ENABLED: "true"
+      LIVE_GAME_STATS_ENABLED: "true"
+      RIOT_API_BASE_URL: http://127.0.0.1:4010
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build do site
+        run: pnpm build
+
+      - name: Chromium do Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Smoke E2E
+        run: pnpm test:e2e

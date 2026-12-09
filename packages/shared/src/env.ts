@@ -37,6 +37,11 @@ export const serverEnvSchema = z.object({
   INGEST_MIN_TIER: z
     .enum(TIERS, { error: "INGEST_MIN_TIER precisa ser um elo de IRON a CHALLENGER" })
     .default("DIAMOND"),
+  // Vazio some. Preenchido, o site chama este host em vez da API real (só testes).
+  RIOT_API_BASE_URL: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined),
+    z.url({ error: "RIOT_API_BASE_URL precisa ser uma URL válida" }).optional(),
+  ),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;

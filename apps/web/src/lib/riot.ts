@@ -14,6 +14,7 @@ export function getRiotClient(): RiotClient {
     throw new Error("RIOT_API_KEY não está definida. Veja o .env na raiz do monorepo.");
   }
 
-  client = createRiotClient({ apiKey });
+  const baseUrl = process.env.RIOT_API_BASE_URL?.trim();
+  client = createRiotClient(baseUrl ? { apiKey, baseUrl } : { apiKey });
   return client;
 }

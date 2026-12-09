@@ -57,6 +57,22 @@ describe("createRiotClient", () => {
     );
   });
 
+  it("com baseUrl, chama o host informado em vez da API real", async () => {
+    const fetchMock = scriptedFetch(json(SUMMONER));
+    const client = createRiotClient({
+      apiKey: "RGAPI-teste",
+      fetch: fetchMock,
+      baseUrl: "http://127.0.0.1:4010/",
+    });
+
+    await client.getSummonerByPuuid(SUMMONER_ARGS);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:4010/lol/summoner/v4/summoners/by-puuid/puuid-1",
+      expect.anything(),
+    );
+  });
+
   it("usa o cluster regional da região no ACCOUNT-V1 e codifica o Riot ID", async () => {
     const fetchMock = scriptedFetch(json({ puuid: "p", gameName: "Foo Bar", tagLine: "BR1" }));
     const client = createRiotClient({ apiKey: "k", fetch: fetchMock });

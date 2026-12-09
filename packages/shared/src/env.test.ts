@@ -52,4 +52,19 @@ describe("parseServerEnv", () => {
       /INGEST_MIN_TIER/,
     );
   });
+
+  it("aceita RIOT_API_BASE_URL vazia e guarda uma URL de teste", () => {
+    expect(
+      parseServerEnv({ ...validEnv, RIOT_API_BASE_URL: "  " }).RIOT_API_BASE_URL,
+    ).toBeUndefined();
+    expect(
+      parseServerEnv({ ...validEnv, RIOT_API_BASE_URL: "http://127.0.0.1:4010" }).RIOT_API_BASE_URL,
+    ).toBe("http://127.0.0.1:4010");
+  });
+
+  it("rejeita RIOT_API_BASE_URL que não é uma URL", () => {
+    expect(() => parseServerEnv({ ...validEnv, RIOT_API_BASE_URL: "nao-e-url" })).toThrow(
+      /RIOT_API_BASE_URL/,
+    );
+  });
 });
