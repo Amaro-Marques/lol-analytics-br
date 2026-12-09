@@ -30,7 +30,10 @@ describe("textos visíveis da coluna Piso", () => {
     expect(table).toContain("{TIER_FLOOR_LABEL}");
     expect(table).toContain("title={TIER_FLOOR_TOOLTIP}");
     expect(table).toContain("aria-label={`${TIER_FLOOR_LABEL}: ${TIER_FLOOR_TOOLTIP}`}");
-    expect(table).toContain("ordenada pelo piso ({TIER_FLOOR_TOOLTIP})");
+    expect(table).toContain("tierListCaption(");
+    expect(source("lib/tier-list-params.ts")).toContain(
+      "ordenada pelo piso (${TIER_FLOOR_TOOLTIP})",
+    );
     expect(page).toContain("ranking do piso ({TIER_FLOOR_TOOLTIP})");
     expect(page).toContain("piso (${TIER_FLOOR_TOOLTIP})");
   });
