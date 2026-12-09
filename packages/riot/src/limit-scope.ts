@@ -3,6 +3,7 @@ import { getRegion, type RegionId, type RoutingCluster } from "@lol/shared/regio
 /**
  * Host que a chamada usa. "p:<plataforma>" (ex.: "p:br1") ou "r:<cluster>" (ex.: "r:americas").
  * ACCOUNT-V1 e MATCH-V5 usam o cluster; br1, la1, la2 e na1 dividem "r:americas".
+ * Ver docs/DECISIONS.md (033).
  */
 export type LimitScope = `p:${RegionId}` | `r:${RoutingCluster}`;
 

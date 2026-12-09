@@ -20,7 +20,7 @@ interface Waiter {
 }
 
 /**
- * Limiter em memória. Cada bucket é a string de escopo recebida em `observe*`/`block*`,
+ * Limiter em memória (decisão 033). Cada bucket é a string de escopo recebida em `observe*`/`block*`,
  * ou a que `acquire` deriva da plataforma e do método (`p:br1`, `r:americas`).
  * Entre os pedidos prontos, vence a prioridade; dentro da mesma prioridade, a ordem de chegada.
  * Um método bloqueado não segura os outros.
