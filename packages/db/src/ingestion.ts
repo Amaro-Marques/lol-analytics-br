@@ -105,6 +105,16 @@ function byPuuid(a: PlayerInsert, b: PlayerInsert): number {
   return a.puuid < b.puuid ? -1 : 1;
 }
 
+/** Puuids dos participantes já gravados, em ordem estável, para retomar a expansão. */
+export async function listParticipantPuuids(db: Database, matchId: string): Promise<string[]> {
+  const rows = await db
+    .select({ puuid: matchParticipants.puuid })
+    .from(matchParticipants)
+    .where(eq(matchParticipants.matchId, matchId))
+    .orderBy(matchParticipants.puuid);
+  return rows.map((row) => row.puuid);
+}
+
 /** Devolve, entre os ids informados, os que já estão gravados. */
 export async function findExistingMatchIds(
   db: Database,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseServerEnv } from "./env";
 
@@ -9,6 +9,10 @@ const validEnv = {
 };
 
 describe("parseServerEnv", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("aplica os padrões quando só os segredos são informados", () => {
     const env = parseServerEnv(validEnv);
 
@@ -57,5 +61,96 @@ describe("parseServerEnv", () => {
     expect(() => parseServerEnv({ ...validEnv, INGEST_MIN_TIER: "UNRANKED" })).toThrow(
       /INGEST_MIN_TIER/,
     );
+  });
+
+  it("aceita RIOT_API_BASE_URL vazia e um subdomínio https da Riot", () => {
+    expect(
+      parseServerEnv({ ...validEnv, RIOT_API_BASE_URL: "  " }).RIOT_API_BASE_URL,
+    ).toBeUndefined();
+    expect(
+      parseServerEnv({ ...validEnv, RIOT_API_BASE_URL: "https://br1.api.riotgames.com" })
+        .RIOT_API_BASE_URL,
+    ).toBe("https://br1.api.riotgames.com");
+    expect(
+      parseServerEnv({ ...validEnv, RIOT_API_BASE_URL: "https://americas.api.riotgames.com" })
+        .RIOT_API_BASE_URL,
+    ).toBe("https://americas.api.riotgames.com");
+  });
+
+  it("rejeita host de fora, truque com @, http e porta na API da Riot", () => {
+    for (const url of [
+      "https://evil.example",
+      "https://br1.api.riotgames.com@evil.example",
+      "https://user:pass@br1.api.riotgames.com",
+      "http://br1.api.riotgames.com",
+      "https://br1.api.riotgames.com:8443",
+      "https://br1.api.riotgames.com.",
+      "https://evilapi.riotgames.com",
+      "https://br1.api.riotgames.com.evil",
+      "https://api.riotgames.com",
+      "https://br1.api.riotgames.com/extra",
+      "https://br1.api.riotgames.com?x=1",
+      "https://evil.com#@br1.api.riotgames.com",
+      "nao-e-url",
+    ]) {
+      expect(() => parseServerEnv({ ...validEnv, RIOT_API_BASE_URL: url }), url).toThrow(
+        /RIOT_API_BASE_URL/,
+      );
+    }
+  });
+
+  it("aceita host local só com E2E=1, inclusive o que o parser normaliza para loopback", () => {
+    const local = [
+      "http://127.0.0.1:4010",
+      "http://localhost:4010",
+      "http://[::1]:4010",
+      "https://127.0.0.1",
+      "http://127.1:4010",
+      "http://2130706433:4010",
+    ];
+    for (const url of local) {
+      expect(() => parseServerEnv({ ...validEnv, RIOT_API_BASE_URL: url }), url).toThrow(/E2E=1/);
+      expect(
+        parseServerEnv({ ...validEnv, E2E: "1", RIOT_API_BASE_URL: url }).RIOT_API_BASE_URL,
+      ).toBe(url);
+    }
+  });
+
+  it("avisa no boot quando E2E=1 está ligado em production", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    parseServerEnv({
+      ...validEnv,
+      NODE_ENV: "production",
+      E2E: "1",
+      RIOT_API_BASE_URL: "http://127.0.0.1:4010",
+    });
+
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/E2E=1/));
+  });
+
+  it("não avisa E2E=1 quando o processo não está em production", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    parseServerEnv({
+      ...validEnv,
+      NODE_ENV: "test",
+      E2E: "1",
+      RIOT_API_BASE_URL: "http://127.0.0.1:4010",
+    });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("rejeita localhost com ponto no fim e host que só imita o loopback", () => {
+    for (const url of [
+      "http://localhost.",
+      "http://127.0.0.1.nip.io",
+      "http://localhost.evil.com",
+    ]) {
+      expect(() => parseServerEnv({ ...validEnv, E2E: "1", RIOT_API_BASE_URL: url }), url).toThrow(
+        /RIOT_API_BASE_URL/,
+      );
+    }
   });
 });

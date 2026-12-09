@@ -5,6 +5,7 @@ import {
   type Database,
   findExistingMatchIds,
   getLastFetchedAt,
+  markFetched,
   MATCH_IDS_KIND,
   saveMatch,
 } from "@lol/db/ingestion";
@@ -19,6 +20,7 @@ import {
   type IngestRiot,
   tiersFrom,
 } from "./handlers";
+import { mapMatch } from "./map-match";
 import { buildMatch, buildTimeline } from "./test-fixtures";
 import { players, playerRanks, matches, matchParticipants } from "@lol/db/schema";
 
@@ -155,7 +157,114 @@ describe("handleMatchIds", () => {
     expect(result).toEqual({ status: "queued", found: 2, queued: 1 });
     expect(jobs).toEqual([{ name: "match", data: { region: "br1", matchId: "BR1_2", depth: 0 } }]);
     expect(calls[0]).toMatchObject({ queue: 420, type: "ranked", priority: "ingest" });
-    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toEqual(deps.now());
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
+  });
+
+  it("reexpande participantes de partida já gravada no nível mais raso, sem buscar o detalhe", async () => {
+    const riotCalls: string[] = [];
+    const { deps, db, jobs } = await harness({
+      getMatchIds: async () => {
+        riotCalls.push("ids");
+        return ["BR1_3000000001"];
+      },
+      getMatch: async () => {
+        riotCalls.push("match");
+        return buildMatch();
+      },
+    });
+    const mapped = mapMatch(buildMatch(), "br1");
+    if (!mapped.ok) throw new Error(mapped.reason);
+    await saveMatch(db, mapped.value.match, mapped.value.participants);
+
+    const result = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(result).toEqual({ status: "queued", found: 1, queued: 0 });
+    expect(riotCalls).toEqual(["ids"]);
+    expect(jobs).toEqual([
+      { name: "match-ids", data: { region: "br1", puuid: "p1", depth: 1 } },
+      { name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } },
+    ]);
+  });
+
+  it("não enfileira de novo o participante que já está fresco na profundidade filha", async () => {
+    const { deps, db, jobs } = await harness({
+      getMatchIds: async () => ["BR1_3000000001"],
+      getMatch: unexpected,
+    });
+    const mapped = mapMatch(buildMatch(), "br1");
+    if (!mapped.ok) throw new Error(mapped.reason);
+    await saveMatch(db, mapped.value.match, mapped.value.participants);
+    await markFetched(db, "br1", MATCH_IDS_KIND, "p1|1", deps.now());
+
+    await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(jobs).toEqual([{ name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } }]);
+  });
+
+  it("não reexpande partida já gravada quando a profundidade filha passaria do limite", async () => {
+    const riotCalls: string[] = [];
+    const { deps, db, jobs } = await harness({
+      getMatchIds: async () => {
+        riotCalls.push("ids");
+        return ["BR1_3000000001", "BR1_NEW"];
+      },
+      getMatch: async () => {
+        riotCalls.push("match");
+        return buildMatch();
+      },
+    });
+    const mapped = mapMatch(buildMatch(), "br1");
+    if (!mapped.ok) throw new Error(mapped.reason);
+    await saveMatch(db, mapped.value.match, mapped.value.participants);
+
+    const result = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 1 });
+
+    expect(result).toEqual({ status: "queued", found: 2, queued: 1 });
+    expect(riotCalls).toEqual(["ids"]);
+    expect(jobs).toEqual([
+      { name: "match", data: { region: "br1", matchId: "BR1_NEW", depth: 1 } },
+    ]);
+  });
+
+  it("só grava o marco depois que a fila aceita as partidas", async () => {
+    const { deps, db, jobs } = await harness({
+      getMatchIds: async () => ["BR1_2", "BR1_3"],
+    });
+    const markedDuringEnqueue: Array<Date | null> = [];
+    const ordering: HandlerDeps = {
+      ...deps,
+      enqueue: async (job) => {
+        markedDuringEnqueue.push(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0"));
+        jobs.push(job);
+      },
+    };
+
+    const result = await handleMatchIds(ordering, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(result).toEqual({ status: "queued", found: 2, queued: 2 });
+    expect(markedDuringEnqueue).toEqual([null, null]);
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
+  });
+
+  it("não grava o marco quando o enfileiramento falha", async () => {
+    const { deps, db, jobs } = await harness({
+      getMatchIds: async () => ["BR1_2", "BR1_3"],
+    });
+    let calls = 0;
+    const failing: HandlerDeps = {
+      ...deps,
+      enqueue: async (job) => {
+        calls += 1;
+        if (calls === 2) throw new Error("fila recusou o job");
+        jobs.push(job);
+      },
+    };
+
+    await expect(handleMatchIds(failing, { region: "br1", puuid: "s1", depth: 0 })).rejects.toThrow(
+      "fila recusou o job",
+    );
+    expect(jobs).toHaveLength(1);
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toBeNull();
   });
 
   it("não repete a busca antes do intervalo de atualização", async () => {
@@ -175,6 +284,44 @@ describe("handleMatchIds", () => {
     clock.current = new Date(clock.current.getTime() + 7 * HOUR_MS);
     await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
     expect(calls).toHaveLength(2);
+  });
+
+  it("não deixa outra profundidade fresca e não busca a mesma profundidade de novo", async () => {
+    const calls: number[] = [];
+    const { deps, db } = await harness({
+      getMatchIds: async () => {
+        calls.push(calls.length);
+        return [];
+      },
+    });
+
+    await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+    const deeper = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 1 });
+    const again = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(deeper).toEqual({ status: "queued", found: 0, queued: 0 });
+    expect(again).toEqual({ status: "fresh" });
+    expect(calls).toHaveLength(2);
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|1")).toEqual(deps.now());
+  });
+
+  it("não reaproveita o marco antigo gravado só com o puuid", async () => {
+    let calls = 0;
+    const { deps, db } = await harness({
+      getMatchIds: async () => {
+        calls += 1;
+        return [];
+      },
+    });
+    await markFetched(db, "br1", MATCH_IDS_KIND, "s1", deps.now());
+
+    const result = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(result).toEqual({ status: "queued", found: 0, queued: 0 });
+    expect(calls).toBe(1);
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toEqual(deps.now());
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
   });
 
   it("não expande jogadores acima da profundidade máxima", async () => {
@@ -206,10 +353,43 @@ describe("handleMatch", () => {
     expect(await db.select().from(matchParticipants)).toHaveLength(2);
     const rows = await db.select().from(players);
     expect(rows.every((row) => row.discoveredDepth === 1)).toBe(true);
+    // A segunda passagem também enfileira: a fila real deduplica pelo jobId.
+    expect(jobs).toEqual([
+      { name: "match-ids", data: { region: "br1", puuid: "p1", depth: 1 } },
+      { name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } },
+      { name: "match-ids", data: { region: "br1", puuid: "p1", depth: 1 } },
+      { name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } },
+    ]);
+  });
+
+  it("expande os participantes de uma partida que já está no banco, sem buscar a Riot de novo", async () => {
+    const { deps, db, jobs } = await harness({
+      getMatch: unexpected,
+      getMatchTimeline: unexpected,
+    });
+    const mapped = mapMatch(buildMatch(), "br1");
+    if (!mapped.ok) throw new Error(mapped.reason);
+    await saveMatch(db, mapped.value.match, mapped.value.participants);
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 0 });
+
+    expect(result).toEqual({ status: "exists" });
     expect(jobs).toEqual([
       { name: "match-ids", data: { region: "br1", puuid: "p1", depth: 1 } },
       { name: "match-ids", data: { region: "br1", puuid: "p2", depth: 1 } },
     ]);
+  });
+
+  it("não expande uma partida já gravada quando os participantes passariam da profundidade máxima", async () => {
+    const { deps, db, jobs } = await harness({ getMatch: unexpected });
+    const mapped = mapMatch(buildMatch(), "br1");
+    if (!mapped.ok) throw new Error(mapped.reason);
+    await saveMatch(db, mapped.value.match, mapped.value.participants);
+
+    const result = await handleMatch(deps, { region: "br1", matchId: "BR1_3000000001", depth: 1 });
+
+    expect(result).toEqual({ status: "exists" });
+    expect(jobs).toHaveLength(0);
   });
 
   it("não expande partidas de profundidade 1, porque os participantes ficariam acima do limite", async () => {
