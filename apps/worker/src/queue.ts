@@ -16,9 +16,9 @@ export type IngestQueue = Queue<IngestJob, void, string>;
 const ATTEMPTS = 3;
 const BACKOFF_MS = 5_000;
 /**
- * Jobs que esgotaram as tentativas ficam este tempo. Enquanto existirem, o mesmo jobId não é
- * reenfileirado. Quinze minutos cabe várias vezes na janela de 6 h da coleta e não corta as
- * 3 tentativas, que acontecem antes. Ver docs/DECISIONS.md, 029.
+ * Idade mínima de um job falho antes de poder sair da fila. O BullMQ não remove no relógio:
+ * a partir de 15 min, o job sai na próxima falha de outro job. Enquanto ele existir, o mesmo
+ * jobId não é reenfileirado. Não corta as 3 tentativas, que acontecem antes. Ver DECISIONS, 029.
  */
 export const FAILED_KEEP_SECONDS = 15 * 60;
 

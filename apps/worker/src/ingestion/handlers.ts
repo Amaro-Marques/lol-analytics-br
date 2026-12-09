@@ -43,6 +43,14 @@ const SOLO_QUEUE = "RANKED_SOLO_5x5";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WRITE_CHUNK = 500;
 
+/**
+ * Escopo do marco de frescor. A profundidade entra na chave: uma coleta no nível 1 não
+ * marca o nível 0 como fresco. Chaves antigas, só com o puuid, não são lidas.
+ */
+function matchIdsScope(puuid: string, depth: number): string {
+  return `${puuid}|${depth}`;
+}
+
 type ApexTier = (typeof APEX_TIERS)[number];
 
 function isApexTier(tier: Tier): tier is ApexTier {
@@ -155,8 +163,9 @@ export type MatchIdsResult =
 /**
  * Busca os ids recentes de um jogador (ranqueada solo/duo, dentro da janela) e enfileira as
  * partidas que ainda não estão gravadas. O marco de "já buscado" só é gravado depois que a fila
- * aceita esses jobs: se o enfileiramento falhar, a próxima tentativa busca de novo. Não repete
- * a busca antes de `refreshAfterMs`.
+ * aceita esses jobs, e o escopo é `puuid|profundidade`: se o enfileiramento falhar, a próxima
+ * tentativa busca de novo, e outra profundidade não conta como fresca. Não repete a busca da
+ * mesma profundidade antes de `refreshAfterMs`.
  */
 export async function handleMatchIds(
   deps: HandlerDeps,
@@ -165,7 +174,8 @@ export async function handleMatchIds(
   if (input.depth > deps.config.maxDepth) return { status: "too-deep" };
 
   const now = deps.now();
-  const last = await getLastFetchedAt(deps.db, input.region, MATCH_IDS_KIND, input.puuid);
+  const scope = matchIdsScope(input.puuid, input.depth);
+  const last = await getLastFetchedAt(deps.db, input.region, MATCH_IDS_KIND, scope);
   if (last !== null && now.getTime() - last.getTime() < deps.config.refreshAfterMs) {
     return { status: "fresh" };
   }
@@ -188,7 +198,7 @@ export async function handleMatchIds(
       data: { region: input.region, matchId, depth: input.depth },
     });
   }
-  await markFetched(deps.db, input.region, MATCH_IDS_KIND, input.puuid, now);
+  await markFetched(deps.db, input.region, MATCH_IDS_KIND, scope, now);
   return { status: "queued", found: ids.length, queued: missing.length };
 }
 

@@ -5,6 +5,7 @@ import {
   type Database,
   findExistingMatchIds,
   getLastFetchedAt,
+  markFetched,
   MATCH_IDS_KIND,
   saveMatch,
 } from "@lol/db/ingestion";
@@ -156,7 +157,7 @@ describe("handleMatchIds", () => {
     expect(result).toEqual({ status: "queued", found: 2, queued: 1 });
     expect(jobs).toEqual([{ name: "match", data: { region: "br1", matchId: "BR1_2", depth: 0 } }]);
     expect(calls[0]).toMatchObject({ queue: 420, type: "ranked", priority: "ingest" });
-    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toEqual(deps.now());
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
   });
 
   it("só grava o marco depois que a fila aceita as partidas", async () => {
@@ -167,7 +168,7 @@ describe("handleMatchIds", () => {
     const ordering: HandlerDeps = {
       ...deps,
       enqueue: async (job) => {
-        markedDuringEnqueue.push(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1"));
+        markedDuringEnqueue.push(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0"));
         jobs.push(job);
       },
     };
@@ -176,7 +177,7 @@ describe("handleMatchIds", () => {
 
     expect(result).toEqual({ status: "queued", found: 2, queued: 2 });
     expect(markedDuringEnqueue).toEqual([null, null]);
-    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toEqual(deps.now());
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
   });
 
   it("não grava o marco quando o enfileiramento falha", async () => {
@@ -197,7 +198,7 @@ describe("handleMatchIds", () => {
       "fila recusou o job",
     );
     expect(jobs).toHaveLength(1);
-    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toBeNull();
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toBeNull();
   });
 
   it("não repete a busca antes do intervalo de atualização", async () => {
@@ -217,6 +218,44 @@ describe("handleMatchIds", () => {
     clock.current = new Date(clock.current.getTime() + 7 * HOUR_MS);
     await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
     expect(calls).toHaveLength(2);
+  });
+
+  it("não deixa outra profundidade fresca e não busca a mesma profundidade de novo", async () => {
+    const calls: number[] = [];
+    const { deps, db } = await harness({
+      getMatchIds: async () => {
+        calls.push(calls.length);
+        return [];
+      },
+    });
+
+    await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+    const deeper = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 1 });
+    const again = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(deeper).toEqual({ status: "queued", found: 0, queued: 0 });
+    expect(again).toEqual({ status: "fresh" });
+    expect(calls).toHaveLength(2);
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|1")).toEqual(deps.now());
+  });
+
+  it("não reaproveita o marco antigo gravado só com o puuid", async () => {
+    let calls = 0;
+    const { deps, db } = await harness({
+      getMatchIds: async () => {
+        calls += 1;
+        return [];
+      },
+    });
+    await markFetched(db, "br1", MATCH_IDS_KIND, "s1", deps.now());
+
+    const result = await handleMatchIds(deps, { region: "br1", puuid: "s1", depth: 0 });
+
+    expect(result).toEqual({ status: "queued", found: 0, queued: 0 });
+    expect(calls).toBe(1);
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1")).toEqual(deps.now());
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
   });
 
   it("não expande jogadores acima da profundidade máxima", async () => {
