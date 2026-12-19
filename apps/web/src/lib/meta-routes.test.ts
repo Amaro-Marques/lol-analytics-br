@@ -80,7 +80,14 @@ describe("links", () => {
     expect(championSlug(champion("MissFortune", "Miss Fortune"))).toBe("missfortune");
   });
 
-  it("monta o link da tier list pela rota curta", () => {
+  it("monta o link da tier list pela rota curta e preserva a busca", () => {
     expect(tierListHref("JUNGLE")).toBe("/meta?lane=jg");
+    expect(tierListHref("UTILITY", new URLSearchParams("q=nami&sort=jogos"))).toBe(
+      "/meta?lane=sup&q=nami&sort=jogos",
+    );
+    expect(tierListHref("MIDDLE", new URLSearchParams("lane=top&q=ahri"))).toBe(
+      "/meta?lane=mid&q=ahri",
+    );
+    expect(tierListHref("TOP", new URLSearchParams())).toBe("/meta?lane=top");
   });
 });

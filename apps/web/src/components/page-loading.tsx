@@ -1,4 +1,4 @@
-import { mainBaseClass, mainClass, pageTitleClass, panelClass } from "./ui";
+import { mainBaseClass, panelClass } from "./ui";
 
 function Pulse({ className }: { readonly className: string }) {
   return <div aria-hidden="true" className={`bg-raised motion-safe:animate-pulse ${className}`} />;
@@ -34,20 +34,6 @@ export function ProfilePageLoading({
         </div>
         <Pulse className="h-80 rounded-xl" />
       </div>
-    </main>
-  );
-}
-
-/** Lugar da tier list enquanto o banco responde. */
-export function MetaPageLoading() {
-  return (
-    <main id="conteudo" aria-busy="true" className={`${mainClass} gap-6`}>
-      <p className="text-mist" role="status">
-        Carregando a tier list…
-      </p>
-      <h1 className={pageTitleClass}>Tier list</h1>
-      <Pulse className="h-10 max-w-xl rounded-lg" />
-      <Pulse className="h-96 rounded-xl" />
     </main>
   );
 }

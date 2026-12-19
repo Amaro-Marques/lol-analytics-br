@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { ChampionInfo } from "@/lib/ddragon";
+import { championLabel } from "@/lib/tier-list-filter";
 import {
   formatPercent,
   formatWilson,
@@ -9,71 +11,175 @@ import {
   type TieredRow,
 } from "@/lib/meta-view";
 import { championHref } from "@/lib/meta-routes";
+import {
+  ariaSortValue,
+  sortControlDescription,
+  tierListCaption,
+  type SortDir,
+  type TierSort,
+} from "@/lib/tier-list-params";
 import { RateBar, TierBadge } from "./meta-ui";
 import { focusRing, panelClass } from "./ui";
 
 interface TierTableProps {
   readonly role: string;
   readonly roleLabel: string;
-  /** Já ranqueadas por `tierRows`: as de amostra suficiente vêm primeiro. */
+  /** Já ranqueadas por `tierRows` e, se for o caso, filtradas e reordenadas. */
   readonly rows: readonly TieredRow[];
   readonly champions: ReadonlyMap<number, ChampionInfo>;
   readonly minSampleGames: number;
+  readonly sort: TierSort;
+  readonly dir: SortDir;
+  /** Busca já saneada. Vazia quando a lista não está filtrada. */
+  readonly q: string;
+  /** Link do cabeçalho: coluna nova na direção padrão, coluna ativa com a direção invertida. */
+  readonly hrefFor: (column: TierSort) => string;
 }
 
 const thClass = "px-3 py-2.5 font-medium whitespace-nowrap";
 
+/** Cabeçalho que ordena. # e Tier ficam de fora: os dois seguem a mesma ordem do piso. */
+function SortLink({
+  column,
+  sort,
+  dir,
+  href,
+  children,
+}: {
+  readonly column: TierSort;
+  readonly sort: TierSort;
+  readonly dir: SortDir;
+  readonly href: string;
+  readonly children: ReactNode;
+}) {
+  const active = sort === column;
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      className={`inline-flex items-center gap-1 rounded-sm ${focusRing}`}
+    >
+      {children}
+      <span aria-hidden="true" className={active ? "text-gold" : "text-mist"}>
+        {active ? (dir === "asc" ? "▲" : "▼") : "↕"}
+      </span>
+      <span className="sr-only">{sortControlDescription(column, sort, dir)}</span>
+    </Link>
+  );
+}
+
+function SortHeader({
+  column,
+  sort,
+  dir,
+  href,
+  className,
+  children,
+}: {
+  readonly column: TierSort;
+  readonly sort: TierSort;
+  readonly dir: SortDir;
+  readonly href: string;
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <th scope="col" aria-sort={ariaSortValue(column, sort, dir)} className={className}>
+      <SortLink column={column} sort={sort} dir={dir} href={href}>
+        {children}
+      </SortLink>
+    </th>
+  );
+}
+
 /**
  * Tier list de uma posição. Os campeões com amostra suficiente vêm primeiro, com tier; os de
- * amostra pequena ficam num grupo à parte, sem tier.
+ * amostra pequena ficam num grupo à parte, sem tier. Grupo vazio não aparece.
  */
-export function TierTable({ role, roleLabel, rows, champions, minSampleGames }: TierTableProps) {
+export function TierTable({
+  role,
+  roleLabel,
+  rows,
+  champions,
+  minSampleGames,
+  sort,
+  dir,
+  q,
+  hrefFor,
+}: TierTableProps) {
   const ranked = rows.filter((row) => row.tier !== null);
   const small = rows.filter((row) => row.tier === null);
 
   return (
     <div className={`${panelClass} overflow-x-auto`}>
       <table className="w-full border-collapse text-sm">
-        <caption className="sr-only">
-          Tier list de {roleLabel}, ordenada pelo piso ({TIER_FLOOR_TOOLTIP})
-        </caption>
+        <caption className="sr-only">{tierListCaption(roleLabel, sort, dir, q)}</caption>
         <thead className="border-b border-line bg-raised/40 text-xs text-mist">
           <tr>
             <th scope="col" className={`${thClass} w-12 text-left`}>
               #
             </th>
-            <th scope="col" className={`${thClass} text-left`}>
+            <SortHeader
+              column="campeao"
+              sort={sort}
+              dir={dir}
+              href={hrefFor("campeao")}
+              className={`${thClass} text-left`}
+            >
               Campeão
-            </th>
+            </SortHeader>
             <th scope="col" className={`${thClass} w-14 text-center`}>
               Tier
             </th>
-            <th scope="col" className={`${thClass} text-left`}>
+            <SortHeader
+              column="vitorias"
+              sort={sort}
+              dir={dir}
+              href={hrefFor("vitorias")}
+              className={`${thClass} text-left`}
+            >
               Vitórias
-            </th>
-            <th scope="col" className={`${thClass} hidden text-right sm:table-cell`}>
+            </SortHeader>
+            <SortHeader
+              column="escolha"
+              sort={sort}
+              dir={dir}
+              href={hrefFor("escolha")}
+              className={`${thClass} hidden text-right sm:table-cell`}
+            >
               Escolha
-            </th>
-            <th scope="col" className={`${thClass} hidden text-right md:table-cell`}>
+            </SortHeader>
+            <SortHeader
+              column="jogos"
+              sort={sort}
+              dir={dir}
+              href={hrefFor("jogos")}
+              className={`${thClass} hidden text-right md:table-cell`}
+            >
               Jogos
-            </th>
+            </SortHeader>
             <th
               scope="col"
+              aria-sort={ariaSortValue("piso", sort, dir)}
               aria-label={`${TIER_FLOOR_LABEL}: ${TIER_FLOOR_TOOLTIP}`}
               className={`${thClass} hidden text-right lg:table-cell`}
             >
-              <abbr title={TIER_FLOOR_TOOLTIP} className="no-underline">
-                {TIER_FLOOR_LABEL}
-              </abbr>
+              <SortLink column="piso" sort={sort} dir={dir} href={hrefFor("piso")}>
+                <abbr title={TIER_FLOOR_TOOLTIP} className="no-underline">
+                  {TIER_FLOOR_LABEL}
+                </abbr>
+              </SortLink>
             </th>
           </tr>
         </thead>
 
-        <tbody>
-          {ranked.map((row) => (
-            <TierRow key={row.championId} row={row} role={role} champions={champions} />
-          ))}
-        </tbody>
+        {ranked.length > 0 ? (
+          <tbody>
+            {ranked.map((row) => (
+              <TierRow key={row.championId} row={row} role={role} champions={champions} />
+            ))}
+          </tbody>
+        ) : null}
 
         {small.length > 0 ? (
           <tbody>
@@ -106,7 +212,7 @@ function TierRow({
   readonly champions: ReadonlyMap<number, ChampionInfo>;
 }) {
   const info = champions.get(row.championId);
-  const name = info?.name ?? `Campeão ${row.championId}`;
+  const name = championLabel(row.championId, champions);
   const cell = "px-3 py-2 text-right tabular-nums";
 
   return (

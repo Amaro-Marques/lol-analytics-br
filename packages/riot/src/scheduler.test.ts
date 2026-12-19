@@ -12,7 +12,8 @@ describe("RequestScheduler", () => {
 
   it("concede chamadas de usuário antes de ingestão que chegou antes", async () => {
     const scheduler = new RequestScheduler();
-    scheduler.observeAppLimit("br1", [{ limit: 1, seconds: 1 }]);
+    // match-v5/ids usa o host regional: o bucket de app é o cluster, não a plataforma.
+    scheduler.observeAppLimit("r:americas", [{ limit: 1, seconds: 1 }]);
     const granted: string[] = [];
     const track = (label: string, priority: "user" | "ingest") =>
       void scheduler
@@ -35,7 +36,8 @@ describe("RequestScheduler", () => {
 
   it("um método bloqueado não segura chamadas de outro método", async () => {
     const scheduler = new RequestScheduler();
-    scheduler.blockMethod("br1", "match-v5/match", Date.now() + 60_000);
+    // match-v5/match é regional; summoner-v4 fica em p:br1 e não espera este bloqueio.
+    scheduler.blockMethod("r:americas", "match-v5/match", Date.now() + 60_000);
     const granted: string[] = [];
 
     void scheduler
