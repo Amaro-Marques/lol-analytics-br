@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { isRegionId, REGIONS } from "@lol/shared/regions";
 import { RiotIdSearch } from "@/components/riot-id-search";
 import { mainClass, pageTitleClass, panelClass } from "@/components/ui";
 import { isLiveGameEnabled } from "@/lib/live-game";
 import { parseRiotIdInput } from "@/lib/profile";
+import { getDefaultRegion, resolveServedRegion } from "@/lib/regions";
 import { searchFailure } from "@/lib/search";
 
 export const dynamic = "force-dynamic";
@@ -27,8 +27,9 @@ function single(value: string | string[] | undefined): string {
  */
 export default async function BuscaPage({ searchParams }: BuscaPageProps) {
   const params = await searchParams;
-  const regionInput = single(params.region) || "br1";
-  const region = isRegionId(regionInput) && REGIONS[regionInput].enabled ? regionInput : null;
+  const regionInput = single(params.region) || getDefaultRegion();
+  const resolved = resolveServedRegion(regionInput);
+  const region = resolved.status === "served" ? resolved.region : null;
   const rawRiotId = single(params.riotId);
   const riotId = parseRiotIdInput(rawRiotId);
   const live = single(params.destino) === "ao-vivo" && isLiveGameEnabled();
@@ -40,6 +41,7 @@ export default async function BuscaPage({ searchParams }: BuscaPageProps) {
 
   const failure = searchFailure({
     regionValid: region !== null,
+    regionUnsupported: resolved.status === "unsupported",
     riotIdValid: riotId !== null,
     riotIdEmpty: rawRiotId.trim() === "",
   });
@@ -58,7 +60,7 @@ export default async function BuscaPage({ searchParams }: BuscaPageProps) {
           id="busca-erro"
           destination={live ? "ao-vivo" : "perfil"}
           defaultRiotId={rawRiotId}
-          defaultRegion={region ?? "br1"}
+          defaultRegion={region ?? getDefaultRegion()}
         />
       </div>
     </main>

@@ -28,6 +28,18 @@ describe("registro de regiões", () => {
     expect(ENABLED_REGION_IDS).toContain("br1");
   });
 
+  it("desliga o cluster sea até o roteamento ser confirmado e mantém as outras regiões", () => {
+    const sea = REGION_IDS.filter((id) => REGIONS[id].routing === "sea");
+    expect(sea).toEqual(["oc1", "ph2", "sg2", "th2", "tw2", "vn2"]);
+    for (const id of sea) {
+      expect(REGIONS[id].enabled).toBe(false);
+      expect(ENABLED_REGION_IDS).not.toContain(id);
+    }
+    for (const id of REGION_IDS) {
+      if (REGIONS[id].routing !== "sea") expect(REGIONS[id].enabled).toBe(true);
+    }
+  });
+
   it("isRegionId aceita só ids cadastrados", () => {
     expect(isRegionId("kr")).toBe(true);
     expect(isRegionId("toString")).toBe(false);

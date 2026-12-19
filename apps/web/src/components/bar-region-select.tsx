@@ -1,4 +1,4 @@
-import { ENABLED_REGION_IDS, REGIONS } from "@lol/shared/regions";
+import { REGIONS, type RegionId } from "@lol/shared/regions";
 import { fieldClass } from "./ui";
 
 /**
@@ -9,14 +9,19 @@ import { fieldClass } from "./ui";
 export function BarRegionSelect({
   id,
   defaultRegion,
+  regions,
 }: {
   readonly id: string;
   readonly defaultRegion: string;
+  /** Regiões que o site atende, na ordem de `INGEST_REGIONS`. */
+  readonly regions: readonly RegionId[];
 }) {
-  const rules = ENABLED_REGION_IDS.map(
-    (regionId) =>
-      `.region-field:has(option[value="${regionId}"]:checked) [data-region="${regionId}"]{display:flex}`,
-  ).join("");
+  const rules = regions
+    .map(
+      (regionId) =>
+        `.region-field:has(option[value="${regionId}"]:checked) [data-region="${regionId}"]{display:flex}`,
+    )
+    .join("");
 
   return (
     <div className="region-field relative shrink-0">
@@ -28,13 +33,13 @@ export function BarRegionSelect({
         aria-labelledby={`${id}-rotulo`}
         className={`${fieldClass} h-11 w-[5.25rem] px-2 text-base sm:h-9 sm:w-44 sm:text-sm sm:text-transparent`}
       >
-        {ENABLED_REGION_IDS.map((regionId) => (
+        {regions.map((regionId) => (
           <option key={regionId} value={regionId}>
             {regionId.toUpperCase()}
           </option>
         ))}
       </select>
-      {ENABLED_REGION_IDS.map((regionId) => (
+      {regions.map((regionId) => (
         <span
           key={regionId}
           aria-hidden="true"

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RiotApiError } from "@lol/riot/errors";
-import { isRegionId, REGIONS, type RegionId } from "@lol/shared/regions";
+import type { RegionId } from "@lol/shared/regions";
 import { ProfilePageLoading } from "@/components/page-loading";
 import { ProfileView } from "@/components/profile-view";
 import { StatusPanel } from "@/components/status-panel";
@@ -10,6 +10,7 @@ import { SummonerMissing } from "@/components/summoner-missing";
 import { loadChampionIndex, profileIconUrl, type ChampionInfo } from "@/lib/ddragon";
 import { isLiveGameEnabled } from "@/lib/live-game";
 import { decodeRiotIdSegment, loadProfile, parseRiotId, type Profile } from "@/lib/profile";
+import { servedRegionId } from "@/lib/regions";
 import { riotFailure } from "@/lib/riot-failure";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ interface ProfilePageProps {
 
 export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
   const { region: regionParam, gameName, tagLine } = await params;
-  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
+  const region = servedRegionId(regionParam);
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
   const title = riotId
     ? `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
@@ -43,7 +44,7 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
 
 export default async function ProfilePage({ params }: ProfilePageProps) {
   const { region: regionParam, gameName, tagLine } = await params;
-  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
+  const region = servedRegionId(regionParam);
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
   if (region === null || riotId === null) notFound();
 

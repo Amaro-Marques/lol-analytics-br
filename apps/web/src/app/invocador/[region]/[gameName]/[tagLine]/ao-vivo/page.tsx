@@ -3,13 +3,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RiotApiError } from "@lol/riot/errors";
-import { isRegionId, REGIONS, type RegionId } from "@lol/shared/regions";
+import { REGIONS, type RegionId } from "@lol/shared/regions";
 import { LiveGameLoading, LiveGameView } from "@/components/live-game-view";
 import { StatusPanel } from "@/components/status-panel";
 import { SummonerMissing } from "@/components/summoner-missing";
 import { linkClass, mainBaseClass, pageTitleClass } from "@/components/ui";
 import { isLiveGameEnabled, resolveAccount, type ResolvedAccount } from "@/lib/live-game";
 import { decodeRiotIdSegment, parseRiotId, type RiotIdParts } from "@/lib/profile";
+import { servedRegionId } from "@/lib/regions";
 import { riotFailure } from "@/lib/riot-failure";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ interface LiveGamePageProps {
 
 export async function generateMetadata({ params }: LiveGamePageProps): Promise<Metadata> {
   const { region: regionParam, gameName, tagLine } = await params;
-  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
+  const region = servedRegionId(regionParam);
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
   const title = riotId
     ? `Partida de ${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
@@ -46,7 +47,7 @@ export default async function LiveGamePage({ params }: LiveGamePageProps) {
   if (!isLiveGameEnabled()) notFound();
 
   const { region: regionParam, gameName, tagLine } = await params;
-  const region = isRegionId(regionParam) && REGIONS[regionParam].enabled ? regionParam : null;
+  const region = servedRegionId(regionParam);
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
   if (region === null || riotId === null) notFound();
 
