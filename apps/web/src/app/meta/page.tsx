@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { REGIONS, regionIn } from "@lol/shared/regions";
 import { MIN_SAMPLE_GAMES } from "@lol/shared/stats";
 import { RoleTabs, TIER_STYLE } from "@/components/meta-ui";
 import { TierListControls, TierListEmpty } from "@/components/tier-list-controls";
@@ -27,14 +28,18 @@ import {
   tierRows,
   type TieredRow,
 } from "@/lib/meta-view";
+import { getDefaultRegion } from "@/lib/regions";
 
 /** Renderiza por requisição; as consultas ao banco têm cache de uma hora em lib/meta.ts. */
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Tier list | LoL Analytics BR",
-  description: `Tier list por posição com taxa de vitória, taxa de escolha e piso (${TIER_FLOOR_TOOLTIP}) no Brasil.`,
-};
+export function generateMetadata(): Metadata {
+  const region = getDefaultRegion();
+  return {
+    title: "Tier list | LoL Analytics BR",
+    description: `Tier list por posição com taxa de vitória, taxa de escolha e piso (${TIER_FLOOR_TOOLTIP}) ${regionIn(region)}.`,
+  };
+}
 
 interface MetaPageProps {
   readonly searchParams: Promise<{
@@ -67,13 +72,15 @@ export default async function MetaPage({ searchParams }: MetaPageProps) {
 }
 
 async function MetaContent({ searchParams }: MetaPageProps) {
-  const [params, patch] = await Promise.all([searchParams, latestPatch()]);
+  // Uma leitura só: o rótulo e as consultas falam da mesma região.
+  const region = getDefaultRegion();
+  const [params, patch] = await Promise.all([searchParams, latestPatch(region)]);
   const state = parseTierListParams(params);
   const legacyHref = tierListHrefFromPosicao(params.posicao, state);
   if (legacyHref !== undefined) permanentRedirect(legacyHref);
   const { lane } = params;
   const [rows, champions] = await Promise.all([
-    patch === null ? [] : statsForPatch(patch),
+    patch === null ? [] : statsForPatch(patch, region),
     patch === null ? Promise.resolve(new Map<number, ChampionInfo>()) : loadChampionIndex(patch),
   ]);
   const groups = groupByRole(rows);
@@ -90,8 +97,8 @@ async function MetaContent({ searchParams }: MetaPageProps) {
           <h1 className={pageTitleClass}>Tier list</h1>
           <p className="mt-2 text-mist">
             {patch === null
-              ? "Brasil, ainda sem patch com estatísticas"
-              : `Patch ${patch}, ranqueada solo/duo no Brasil`}
+              ? `${REGIONS[region].label}, ainda sem patch com estatísticas`
+              : `Patch ${patch}, ranqueada solo/duo ${regionIn(region)}`}
           </p>
         </div>
         <dl

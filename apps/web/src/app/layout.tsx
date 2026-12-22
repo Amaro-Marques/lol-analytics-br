@@ -1,8 +1,11 @@
+import { regionOf } from "@lol/shared/regions";
 import type { Metadata, Viewport } from "next";
 import { Barlow, Barlow_Condensed } from "next/font/google";
+import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { containerClass } from "@/components/ui";
+import { getDefaultRegion } from "@/lib/regions";
 
 import "./globals.css";
 
@@ -21,11 +24,16 @@ const barlowCondensed = Barlow_Condensed({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: "LoL Analytics BR",
-  description:
-    "Tier list, perfil de invocador e partida ao vivo de League of Legends para jogadores do Brasil.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // Antes de ler o env: sem isso, o prerender da 404 volta a exigir segredos no build (decisão 034).
+  await connection();
+  const region = getDefaultRegion();
+
+  return {
+    title: "LoL Analytics BR",
+    description: `Tier list, perfil de invocador e partida ao vivo de League of Legends para jogadores ${regionOf(region)}.`,
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#0b0e14",

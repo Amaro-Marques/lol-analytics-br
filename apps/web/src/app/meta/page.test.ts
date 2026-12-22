@@ -18,6 +18,10 @@ vi.mock("next/image", () => ({
   default: ({ alt }: { readonly alt?: string }) => createElement("img", { alt: alt ?? "" }),
 }));
 
+vi.mock("@/lib/regions", () => ({
+  getDefaultRegion: () => "br1",
+}));
+
 vi.mock("@/lib/meta", () => ({
   latestPatch: async () => "16.23",
   statsForPatch: async () => [

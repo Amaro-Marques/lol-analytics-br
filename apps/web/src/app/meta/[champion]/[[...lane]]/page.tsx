@@ -1,3 +1,4 @@
+import { regionIn } from "@lol/shared/regions";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -37,6 +38,7 @@ import {
   tierRows,
   visibleBuilds,
 } from "@/lib/meta-view";
+import { getDefaultRegion } from "@/lib/regions";
 
 /** Renderiza por requisição; as consultas ao banco têm cache de uma hora em lib/meta.ts. */
 export const dynamic = "force-dynamic";
@@ -58,7 +60,8 @@ function single(value: string | string[] | undefined): string | undefined {
 
 export async function generateMetadata({ params }: ChampionPageProps): Promise<Metadata> {
   const { champion: param, lane } = await params;
-  const patch = await latestPatch();
+  const region = getDefaultRegion();
+  const patch = await latestPatch(region);
   const champions =
     patch === null ? new Map<number, ChampionInfo>() : await loadChampionIndex(patch);
   const resolved = resolveChampion(param, champions);
@@ -69,7 +72,7 @@ export async function generateMetadata({ params }: ChampionPageProps): Promise<M
 
   return {
     title: `${name}${where}: build, runas e tier | LoL Analytics BR`,
-    description: `Runas, itens, feitiços, ordem de habilidades e tier de ${name}${where} no Brasil.`,
+    description: `Runas, itens, feitiços, ordem de habilidades e tier de ${name}${where} ${regionIn(region)}.`,
   };
 }
 
@@ -99,12 +102,14 @@ async function ChampionContent({ params, searchParams }: ChampionPageProps) {
   const requestedRole = roleFromLane(laneParam ?? legacyLane);
   if (laneParam !== undefined && requestedRole === undefined) notFound();
 
-  const patch = await latestPatch();
+  // Uma leitura só: o rótulo e as consultas falam da mesma região.
+  const region = getDefaultRegion();
+  const patch = await latestPatch(region);
   if (patch === null) notFound();
 
   // O índice de campeões traduz o nome da URL no id; o resto só começa depois dele, mas as
   // consultas que não dependem do campeão já saem agora.
-  const statsPromise = statsForPatch(patch);
+  const statsPromise = statsForPatch(patch, region);
   const itemsPromise = loadItemIndex(patch);
   const treesPromise = loadRuneTrees(patch);
   const spellsPromise = loadSpellIndex(patch);
@@ -116,7 +121,7 @@ async function ChampionContent({ params, searchParams }: ChampionPageProps) {
 
   const [allRows, buildRows, abilities, items, trees, spells] = await Promise.all([
     statsPromise,
-    buildsForChampion(championId, patch),
+    buildsForChampion(championId, patch, region),
     info === undefined ? [] : loadChampionAbilities(patch, info.ddragonId),
     itemsPromise,
     treesPromise,
@@ -213,7 +218,9 @@ async function ChampionContent({ params, searchParams }: ChampionPageProps) {
               {name}
             </h1>
             {info ? <p className="text-mist first-letter:uppercase">{info.title}</p> : null}
-            <p className="mt-1 text-sm text-mist">Patch {patch}, ranqueada solo/duo no Brasil</p>
+            <p className="mt-1 text-sm text-mist">
+              Patch {patch}, ranqueada solo/duo {regionIn(region)}
+            </p>
           </div>
           <div className="flex items-center gap-3 sm:ml-auto">
             <TierBadge tier={current.tier} size="lg" />
