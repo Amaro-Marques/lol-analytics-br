@@ -77,7 +77,11 @@ docs/
 Todas estão documentadas em [.env.example](.env.example). São validadas com Zod no boot. Com um valor inválido, o boot mostra a lista de problemas e o site encerra com código 1.
 
 - `RIOT_API_KEY`: chave da Riot Developer Portal. Nunca commitar nem expor ao client.
-- `DATABASE_URL`, `REDIS_URL`: conexões de Postgres e Redis.
+- `DATABASE_URL`: conexão de Postgres.
+- `REDIS_URL`: conexão de Redis, usada como cache do perfil e para o intervalo do botão Atualizar. Obrigatória: sem ela, ou com um valor que não é URL, o site não sobe (decisões 005 e 035). Se o Redis cair depois que o site subiu:
+  - a página segue: busca na Riot e guarda o perfil por 10 minutos no cache do Next, no lugar do Redis. Nada é gravado no Redis;
+  - o botão Atualizar não chama a Riot e mostra "Atualização indisponível agora.", porque não consegue impor o intervalo de 2 minutos;
+  - enquanto a primeira conexão ainda está abrindo, a página espera no máximo 400 ms por ela. Depois que o Redis caiu, não espera (decisão 028).
 - `INGEST_REGIONS`: regiões ingeridas e servidas pelo site, separadas por vírgula. Padrão `br1`. Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts). O cluster `sea` está desligado até o roteamento ser confirmado (decisões 004 e 031).
   - Espaços, maiúsculas e ids repetidos são normalizados: `" BR1, kr ,br1"` vira `br1,kr`.
   - A primeira região da lista é o padrão do `/meta` e dos formulários de busca. Ela também define o nome da região exibido na home, no `/meta`, na página de campeão e nos metadados: com `br1` aparece "Brasil"; com `kr,br1`, "Coreia do Sul".
@@ -88,6 +92,18 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 - `LIVE_GAME_STATS_ENABLED`: liga as estatísticas recentes, a maestria e as marcas por jogador (duo, sequência, main, autofill...) na partida ao vivo (padrão `false`). Elas não estão no cliente da partida: manter `false` em produção até a Riot aprovar esse uso (decisões 023 e 024).
 
 Os parâmetros da ingestão e da agregação (profundidade, janela de partidas, intervalos, amostra mínima e concorrência) ficam em [apps/worker/src/config.ts](apps/worker/src/config.ts), para não crescer a lista de variáveis. Rode um único processo de worker por ambiente: o rate limit do cliente Riot fica em memória, e dois processos somariam o limite.
+
+## Atualizar o perfil
+
+O botão **Atualizar**, na página de um jogador, busca de novo na Riot os dados desse jogador: nível, elos (solo/duo e flex), partidas recentes e campeões mais jogados. A tela muda no mesmo lugar, sem trocar de página. Os outros jogadores não são atualizados.
+
+- **Intervalo:** cada jogador pode ser atualizado a cada 2 minutos. O limite fica no servidor e vale para todos os visitantes, não só para quem clicou. Dentro do intervalo, o botão diz a partir de que horário (de Brasília) dá para atualizar de novo.
+- **Quando busca:** só o clique no botão busca na Riot. Carregar a página, inclusive por um robô, não atualiza nada.
+- **Custo:** uma atualização faz 4 chamadas à Riot, mais uma por partida nova. As partidas que já estão no perfil não são buscadas de novo.
+- **Cache:** o perfil atualizado fica no Redis por 10 minutos.
+- **Falha:** se a Riot falhar ou limitar, os dados que já estavam na tela continuam, com um aviso do motivo. Uma partida nova com falha passageira também cancela a atualização. Partida que a Riot não devolve (erro 404 ou resposta fora do formato) não cancela: a página mostra quantas partidas ficaram de fora.
+
+Detalhes e motivos estão na [decisão 036](docs/DECISIONS.md).
 
 ## Qualidade
 
