@@ -214,3 +214,9 @@ Formato curto: contexto, decisão, consequência. Novas decisões entram no fim,
 - **Contexto:** `/_not-found` era prerenderizada no build. O layout monta o `SiteHeader`, que chega a `getServedRegions()` e a `parseServerEnv`, e este valida o env inteiro. O build falhava sem `RIOT_API_KEY`, `DATABASE_URL` e `REDIS_URL`, e a 404 ficaria com o `INGEST_REGIONS` do build.
 - **Decisão:** `SiteHeader` espera `connection()` antes de ler qualquer env. `getServedRegions()`, `parseServerEnv` e o schema não mudam: não há valor padrão para segredo nem validação pulada no build. No CI, o build do job `check` roda com os três segredos vazios, e o do job `e2e` usa `INGEST_REGIONS=kr`, enquanto o site sobe com `br1`.
 - **Consequência:** a 404 deixa de ser estática e passa a renderizar por requisição, sem banco e sem Riot. O build não lê o env do servidor, e mudar `INGEST_REGIONS` não pede um build novo.
+
+## 035 — Boot do site encerra o processo quando a env é inválida
+
+- **Contexto:** `register()` em `apps/web/src/instrumentation.ts` lançava o erro de `parseServerEnv`, mas o `next start` só registrava a falha: a porta não abria e o processo seguia vivo. Com `INGEST_REGIONS` inválida, o operador via um servidor parado sem código de saída.
+- **Decisão:** no runtime Node, `instrumentation.ts` importa `validateEnvOrExit` de `apps/web/src/instrumentation-node.ts`. Se `parseServerEnv` lançar, a mensagem vai para `console.error` e o processo termina com código 1. O arquivo fica separado para o `process.exit` não entrar no bundle edge. `parseServerEnv`, o schema e as mensagens não mudam; o log cita só nome e motivo, nunca o valor das variáveis.
+- **Consequência:** com env inválida, `next start` e `next dev` encerram com código diferente de zero. Com valor válido ou o padrão atual, o boot segue igual. Na Vercel não há processo de longa duração, então env inválida aparece como erro da função em cada início, com a mensagem no log.
