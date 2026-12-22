@@ -53,6 +53,16 @@ test("a região inválida é 404 e o invocador desconhecido mostra o Riot ID bus
   await expect(page.locator("#busca-ausente-riot-id")).toHaveValue("Ninguem#BR1");
 });
 
+test("um endereço inexistente é 404 com as regiões do ambiente em execução", async ({ page }) => {
+  const response = await page.goto("/nao-existe");
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "Página não encontrada" })).toBeVisible();
+  // O CI faz o build com INGEST_REGIONS=kr e sobe o site com br1.
+  const options = page.locator("#busca-topo-regiao option");
+  await expect(options).toHaveCount(1);
+  await expect(options).toHaveAttribute("value", "br1");
+});
+
 test("a partida ao vivo lista os times do jogador", async ({ page }) => {
   await page.goto("/ao-vivo");
   await expect(page.getByRole("heading", { name: "Partida ao vivo" })).toBeVisible();

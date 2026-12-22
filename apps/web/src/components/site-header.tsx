@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { isLiveGameEnabled } from "@/lib/live-game";
 import { NavLinks, type NavItem } from "./nav-links";
 import { RiotIdSearch } from "./riot-id-search";
@@ -8,7 +9,11 @@ import { containerClass, focusRing } from "./ui";
  * Barra superior de todas as páginas: marca, navegação e busca por Riot ID. Fica presa ao topo a
  * partir de telas médias; no celular, rola com a página para não ocupar a tela.
  */
-export function SiteHeader() {
+export async function SiteHeader() {
+  // A barra lê o env do servidor (regiões do seletor e flag do "ao vivo"). Esperar a requisição
+  // tira a 404 do prerender: o build não precisa de segredos e a lista vem do ambiente em execução.
+  await connection();
+
   const items: NavItem[] = [{ href: "/meta", label: "Tier list" }];
   if (isLiveGameEnabled()) items.push({ href: "/ao-vivo", label: "Ao vivo" });
 
