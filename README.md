@@ -69,7 +69,7 @@ packages/
 docs/
   PROMPT.md     Roteiro do projeto
   DECISIONS.md  Decisões técnicas (contexto, decisão, consequência)
-.claude/skills/ Skills do projeto (smart-commit, supabase-postgres, vercel-react, web-design-guidelines)
+.claude/skills/ Skills do projeto (redis-connections, redis-core, smart-commit, supabase-postgres-best-practices, vercel-react-best-practices, web-design-guidelines)
 ```
 
 ## Variáveis de ambiente
@@ -78,9 +78,10 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 
 - `RIOT_API_KEY`: chave da Riot Developer Portal. Nunca commitar nem expor ao client.
 - `DATABASE_URL`: conexão de Postgres.
-- `REDIS_URL`: conexão de Redis, usada como cache do perfil e para o intervalo do botão Atualizar. Obrigatória: sem ela, ou com um valor que não é URL, o site não sobe (decisões 005 e 035). Se o Redis cair depois que o site subiu:
-  - a página segue: busca na Riot e guarda o perfil por 10 minutos no cache do Next, no lugar do Redis. Nada é gravado no Redis;
+- `REDIS_URL`: conexão de Redis. Ela guarda o cache do perfil e da partida ao vivo, guarda o intervalo do botão Atualizar e é a fila do worker (BullMQ, [apps/worker/src/index.ts](apps/worker/src/index.ts)). Obrigatória: sem ela, ou com um valor que não é URL, o site não sobe (decisões 005 e 035). Se o Redis cair depois que o site subiu:
+  - a página do perfil segue: busca na Riot e guarda o perfil por 10 minutos no cache do Next, no lugar do Redis. Nada é gravado no Redis;
   - o botão Atualizar não chama a Riot e mostra "Atualização indisponível agora.", porque não consegue impor o intervalo de 2 minutos;
+  - a partida ao vivo (com `LIVE_GAME_ENABLED=true`) não tem cache do Next: consulta a Riot direto;
   - enquanto a primeira conexão ainda está abrindo, a página espera no máximo 400 ms por ela. Depois que o Redis caiu, não espera (decisão 028).
 - `INGEST_REGIONS`: regiões ingeridas e servidas pelo site, separadas por vírgula. Padrão `br1`. Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts). O cluster `sea` está desligado até o roteamento ser confirmado (decisões 004 e 031).
   - Espaços, maiúsculas e ids repetidos são normalizados: `" BR1, kr ,br1"` vira `br1,kr`.
@@ -97,9 +98,9 @@ Os parâmetros da ingestão e da agregação (profundidade, janela de partidas, 
 
 O botão **Atualizar**, na página de um jogador, busca de novo na Riot os dados desse jogador: nível, elos (solo/duo e flex), partidas recentes e campeões mais jogados. A tela muda no mesmo lugar, sem trocar de página. Os outros jogadores não são atualizados.
 
-- **Intervalo:** cada jogador pode ser atualizado a cada 2 minutos. O limite fica no servidor e vale para todos os visitantes, não só para quem clicou. Dentro do intervalo, o botão diz a partir de que horário (de Brasília) dá para atualizar de novo.
-- **Quando busca:** só o clique no botão busca na Riot. Carregar a página, inclusive por um robô, não atualiza nada.
-- **Custo:** uma atualização faz 4 chamadas à Riot, mais uma por partida nova. As partidas que já estão no perfil não são buscadas de novo.
+- **Intervalo:** cada jogador pode ser atualizado a cada 2 minutos. O limite fica no servidor e vale para todos os visitantes, não só para quem clicou. O intervalo conta as tentativas: uma atualização que falhou também espera os 2 minutos. Um perfil carregado há menos de 2 minutos também espera. Dentro do intervalo, o botão diz a partir de que horário (de Brasília) dá para atualizar de novo.
+- **Quando busca:** só o clique força uma busca antes de o cache vencer. Carregar a página, inclusive por um robô, usa o perfil em cache e só consulta a Riot quando não há perfil guardado ou ele passou dos 10 minutos.
+- **Custo:** com o perfil ainda em cache, uma atualização faz 4 chamadas à Riot, mais uma por partida nova. As partidas que já estão no perfil não são buscadas de novo. Se o cache já venceu, busca tudo de novo: cerca de 24 chamadas.
 - **Cache:** o perfil atualizado fica no Redis por 10 minutos.
 - **Falha:** se a Riot falhar ou limitar, os dados que já estavam na tela continuam, com um aviso do motivo. Uma partida nova com falha passageira também cancela a atualização. Partida que a Riot não devolve (erro 404 ou resposta fora do formato) não cancela: a página mostra quantas partidas ficaram de fora.
 
