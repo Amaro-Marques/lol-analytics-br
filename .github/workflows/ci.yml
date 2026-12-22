@@ -16,7 +16,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      # Valores fictícios só para validar env e fazer o build. Nunca colocar segredos reais aqui.
+      # Valores fictícios só para validar env nos passos que precisam. Nunca colocar segredos reais aqui.
       RIOT_API_KEY: RGAPI-ci-placeholder
       DATABASE_URL: postgres://lol:lol@localhost:5432/lol_analytics
       REDIS_URL: redis://localhost:6379
@@ -47,6 +47,11 @@ jobs:
         run: pnpm test
 
       - name: Build do site
+        # Sem segredos: o build não pode depender deles (decisão 034).
+        env:
+          RIOT_API_KEY: ""
+          DATABASE_URL: ""
+          REDIS_URL: ""
         run: pnpm build
 
   # Separado de `check` para o browser não atrasar formatação, lint e testes unitários.
@@ -107,6 +112,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Build do site
+        # Região diferente da usada ao subir o site: o smoke prova que a 404 lê o env em execução.
+        env:
+          INGEST_REGIONS: "kr"
         run: pnpm build
 
       - name: Chromium do Playwright
