@@ -2,11 +2,12 @@ import { createRiotClient, type RiotClient, type RiotClientOptions } from "@lol/
 import { LocalRateLimiter, type RateLimiter } from "@lol/riot/limiter";
 import { parseServerEnv } from "@lol/shared/env";
 
-/** Na atualização pedida pelo visitante, ninguém espera um bloqueio longo com o botão girando. */
-const REFRESH_LIMITER_WAIT_MS = 8_000;
+/** Com alguém olhando para o perfil ou para o botão, ninguém espera um bloqueio longo do limiter. */
+const SCREEN_LIMITER_WAIT_MS = 8_000;
 
 let limiter: RateLimiter | undefined;
 let client: RiotClient | undefined;
+let visitClient: RiotClient | undefined;
 let refreshClient: RiotClient | undefined;
 
 /** Todos os clientes do processo dividem o mesmo limiter: a cota da chave é uma só. */
@@ -15,7 +16,7 @@ function buildClient(
 ): RiotClient {
   const env = parseServerEnv(process.env);
   limiter ??= new LocalRateLimiter();
-  // RIOT_API_BASE_URL já é recusado em produção por parseServerEnv.
+  // parseServerEnv só aceita RIOT_API_BASE_URL em host local com E2E=1.
   return createRiotClient({
     apiKey: env.RIOT_API_KEY,
     limiter,
@@ -30,8 +31,14 @@ export function getRiotClient(): RiotClient {
   return client;
 }
 
+/** Cliente da visita ao perfil: prazo na fila do limiter, com as repetições padrão. */
+export function getVisitRiotClient(): RiotClient {
+  visitClient ??= buildClient({ maxLimiterWaitMs: SCREEN_LIMITER_WAIT_MS });
+  return visitClient;
+}
+
 /** Cliente da atualização de perfil: prazo na fila do limiter e uma repetição só. */
 export function getRefreshRiotClient(): RiotClient {
-  refreshClient ??= buildClient({ maxLimiterWaitMs: REFRESH_LIMITER_WAIT_MS, maxRetries: 1 });
+  refreshClient ??= buildClient({ maxLimiterWaitMs: SCREEN_LIMITER_WAIT_MS, maxRetries: 1 });
   return refreshClient;
 }

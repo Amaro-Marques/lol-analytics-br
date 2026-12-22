@@ -41,12 +41,16 @@ function live(key: string) {
   return entry !== undefined && entry.expiresAtMs > Date.now() ? entry : undefined;
 }
 
-vi.mock("./riot", () => ({
-  getRiotClient: () => {
+vi.mock("./riot", () => {
+  const forbidden = () => {
     throw new Error("a atualização usa o cliente próprio");
-  },
-  getRefreshRiotClient: () => riot,
-}));
+  };
+  return {
+    getRiotClient: forbidden,
+    getVisitRiotClient: forbidden,
+    getRefreshRiotClient: () => riot,
+  };
+});
 vi.mock("next/cache", () => ({
   unstable_cache: <T>(fn: T) => fn,
   refresh: vi.fn(),

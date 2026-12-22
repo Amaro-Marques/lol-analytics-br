@@ -5,7 +5,7 @@ import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { LeagueEntryDto, MatchDto } from "@lol/riot/schemas";
 import type { RegionId } from "@lol/shared/regions";
 import { cached } from "./redis";
-import { getRiotClient } from "./riot";
+import { getVisitRiotClient } from "./riot";
 
 /** Fila ranqueada solo/duo: id numérico (queueId) e tipo usado pela LEAGUE-V4. */
 export const RANKED_SOLO_QUEUE_ID = 420;
@@ -228,8 +228,16 @@ interface FetchProfileOptions {
   readonly riot: RiotClient;
   /** Partidas já carregadas. Partida encerrada não muda, então não é buscada de novo. */
   readonly known?: readonly RecentMatch[];
-  /** Falha passageira em uma partida derruba a busca inteira, em vez de só ser contada. */
+  /**
+   * Falha passageira em uma partida derruba a busca inteira, em vez de só ser contada.
+   * O limite de consultas (429) derruba sempre, com ou sem isto.
+   */
   readonly strict?: boolean;
+}
+
+/** Limite da Riot ou fila do limiter vencida (RiotBusyError também é 429). */
+function isRateLimited(error: unknown): boolean {
+  return error instanceof RiotApiError && error.status === 429;
 }
 
 /** Consulta a Riot, sem cache. As regras de cache ficam em `loadProfile` e na atualização. */
@@ -264,12 +272,14 @@ export async function fetchProfile(
     }),
   );
 
-  // Uma partida que falha não derruba o perfil: ela é contada e a página avisa.
+  // Uma partida que falha não derruba o perfil: ela é contada e a página avisa. Menos no 429:
+  // o limite passa logo, e o perfil incompleto ficaria dez minutos no cache.
   const recent: RecentMatch[] = [];
   let unavailableMatches = 0;
   for (const result of settled) {
     if (result.status === "rejected") {
-      if (strict && !isPermanentMatchFailure(result.reason)) throw result.reason;
+      const reason: unknown = result.reason;
+      if (isRateLimited(reason) || (strict && !isPermanentMatchFailure(reason))) throw reason;
       unavailableMatches += 1;
     } else if (result.value === null) {
       unavailableMatches += 1;
@@ -294,7 +304,7 @@ export async function fetchProfile(
 }
 
 function visitProfile(region: RegionId, gameName: string, tagLine: string): Promise<Profile> {
-  return fetchProfile(region, gameName, tagLine, { riot: getRiotClient() });
+  return fetchProfile(region, gameName, tagLine, { riot: getVisitRiotClient() });
 }
 
 /**

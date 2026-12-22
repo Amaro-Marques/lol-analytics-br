@@ -10,22 +10,26 @@ vi.mock("@lol/riot/client", () => ({
   },
 }));
 
-import { getRefreshRiotClient, getRiotClient } from "./riot";
+import { getRefreshRiotClient, getRiotClient, getVisitRiotClient } from "./riot";
 
 describe("clientes da Riot do web", () => {
-  it("dividem o mesmo limiter, e só o da atualização tem prazo e uma repetição", () => {
+  it("dividem o mesmo limiter; visita e atualização têm prazo, a partida ao vivo não", () => {
     vi.stubEnv("RIOT_API_KEY", "RGAPI-test-key");
     vi.stubEnv("DATABASE_URL", "postgres://lol:lol@localhost:5432/lol_analytics");
     vi.stubEnv("REDIS_URL", "redis://localhost:6379");
 
     expect(getRiotClient()).toBe(getRiotClient());
+    expect(getVisitRiotClient()).toBe(getVisitRiotClient());
     expect(getRefreshRiotClient()).toBe(getRefreshRiotClient());
 
-    const [visit, refresh] = built;
-    expect(built).toHaveLength(2);
-    expect(visit?.limiter).toBeDefined();
-    expect(refresh?.limiter).toBe(visit?.limiter);
-    expect(visit).not.toHaveProperty("maxLimiterWaitMs");
+    const [shared, visit, refresh] = built;
+    expect(built).toHaveLength(3);
+    expect(shared?.limiter).toBeDefined();
+    expect(visit?.limiter).toBe(shared?.limiter);
+    expect(refresh?.limiter).toBe(shared?.limiter);
+    expect(shared).not.toHaveProperty("maxLimiterWaitMs");
+    expect(shared).not.toHaveProperty("maxRetries");
+    expect(visit).toMatchObject({ maxLimiterWaitMs: 8_000 });
     expect(visit).not.toHaveProperty("maxRetries");
     expect(refresh).toMatchObject({ maxLimiterWaitMs: 8_000, maxRetries: 1 });
     vi.unstubAllEnvs();
