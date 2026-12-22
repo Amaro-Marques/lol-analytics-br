@@ -104,8 +104,15 @@ async function ProfileContent({
       champions={champions}
       iconUrl={iconUrl}
       liveGameHref={liveGameHref}
+      requested={{ gameName, tagLine }}
+      renderedAtMs={requestTimeMs()}
     />
   );
+}
+
+/** A página é dinâmica: cada requisição renderiza uma vez, com a sua hora. */
+function requestTimeMs(): number {
+  return Date.now();
 }
 
 function errorStatus(error: unknown): number | null {

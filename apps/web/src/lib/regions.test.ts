@@ -10,11 +10,12 @@ import ProfilePage, {
 import { RiotIdSearch } from "@/components/riot-id-search";
 import { getDefaultRegion, getServedRegions, resolveServedRegion, servedRegionId } from "./regions";
 
-vi.mock("./riot", () => ({
-  getRiotClient: () => {
+vi.mock("./riot", () => {
+  const forbidden = () => {
     throw new Error("a Riot não deveria ser chamada");
-  },
-}));
+  };
+  return { getRiotClient: forbidden, getVisitRiotClient: forbidden };
+});
 
 function stubIngestRegions(regions: string): void {
   vi.stubEnv("RIOT_API_KEY", "RGAPI-test-key");

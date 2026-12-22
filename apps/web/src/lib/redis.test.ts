@@ -4,6 +4,7 @@ interface FakeRedis {
   status: string;
   get: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
+  pttl: ReturnType<typeof vi.fn>;
   listeners: Map<string, Set<() => void>>;
   once: (event: string, handler: () => void) => void;
   off: (event: string, handler: () => void) => void;
@@ -17,6 +18,7 @@ vi.mock("ioredis", () => ({
     listeners = new Map<string, Set<() => void>>();
     get = vi.fn<(key: string) => Promise<string | null>>(async () => null);
     set = vi.fn(async () => "OK");
+    pttl = vi.fn(async () => -2);
 
     constructor() {
       instances.push(this as unknown as FakeRedis);
@@ -34,7 +36,7 @@ vi.mock("ioredis", () => ({
   },
 }));
 
-import { cached } from "./redis";
+import { CacheUnavailableError, cached, claimInterval, readCache, writeCache } from "./redis";
 
 function redis(): FakeRedis {
   const client = instances[0];
@@ -53,6 +55,7 @@ describe("cached", () => {
     client.listeners.clear();
     client.get.mockReset();
     client.set.mockReset();
+    client.pttl.mockReset();
     client.get.mockResolvedValue(null);
     client.set.mockResolvedValue("OK");
   });
@@ -132,6 +135,67 @@ describe("cached", () => {
     resolveLoad(4);
 
     await expect(Promise.all([first, second])).resolves.toEqual([4, 4]);
+  });
+
+  it("com o Redis fora, usa o carregamento alternativo e não grava", async () => {
+    const client = redis();
+    client.status = "reconnecting";
+    const load = vi.fn(async () => "com redis");
+
+    await expect(cached("fora-alt", 10, load, async () => "sem redis")).resolves.toBe("sem redis");
+
+    expect(load).not.toHaveBeenCalled();
+    expect(client.set).not.toHaveBeenCalled();
+  });
+
+  it("com erro na leitura, usa o carregamento alternativo e não grava", async () => {
+    const client = redis();
+    client.get.mockRejectedValueOnce(new Error("down"));
+    const load = vi.fn(async () => "com redis");
+
+    await expect(cached("erro-alt", 10, load, async () => "sem redis")).resolves.toBe("sem redis");
+
+    expect(load).not.toHaveBeenCalled();
+    expect(client.set).not.toHaveBeenCalled();
+  });
+
+  it("com o Redis de pé, não usa o carregamento alternativo", async () => {
+    const fallback = vi.fn(async () => "sem redis");
+
+    await expect(cached("de-pe", 10, async () => "com redis", fallback)).resolves.toBe("com redis");
+
+    expect(fallback).not.toHaveBeenCalled();
+    expect(redis().set).toHaveBeenCalledWith("de-pe", JSON.stringify("com redis"), "EX", 10);
+  });
+
+  it("readCache devolve o guardado, e nada quando não há valor ou o Redis falha", async () => {
+    const client = redis();
+    client.get.mockResolvedValueOnce(JSON.stringify({ n: 3 }));
+    await expect(readCache("k")).resolves.toEqual({ n: 3 });
+    await expect(readCache("k")).resolves.toBeUndefined();
+    client.get.mockRejectedValueOnce(new Error("down"));
+    await expect(readCache("k")).resolves.toBeUndefined();
+  });
+
+  it("claimInterval reserva de forma atômica e informa quanto falta a quem perde", async () => {
+    const client = redis();
+    await expect(claimInterval("trava", 120)).resolves.toEqual({ claimed: true });
+    expect(client.set).toHaveBeenCalledWith("trava", "1", "EX", 120, "NX");
+
+    client.set.mockResolvedValueOnce(null);
+    client.pttl.mockResolvedValueOnce(45_000);
+    await expect(claimInterval("trava", 120)).resolves.toEqual({ claimed: false, waitMs: 45_000 });
+  });
+
+  it("escrita e reserva lançam CacheUnavailableError com o Redis fora ou com erro", async () => {
+    const client = redis();
+    client.set.mockRejectedValue(new Error("down"));
+    await expect(writeCache("k", 10, 1)).rejects.toBeInstanceOf(CacheUnavailableError);
+    await expect(claimInterval("k", 10)).rejects.toBeInstanceOf(CacheUnavailableError);
+
+    client.status = "reconnecting";
+    await expect(writeCache("k", 10, 1)).rejects.toBeInstanceOf(CacheUnavailableError);
+    await expect(claimInterval("k", 10)).rejects.toBeInstanceOf(CacheUnavailableError);
   });
 
   it("sem REDIS_URL carrega direto", async () => {

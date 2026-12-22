@@ -80,39 +80,58 @@ async function readyRedis(): Promise<Redis | null> {
 const inFlight = new Map<string, Promise<unknown>>();
 
 /**
- * Lê do Redis ou carrega e grava com validade em segundos. Se o Redis falhar, carrega direto:
- * o cache não derruba a página. Erros de `load` não são gravados.
+ * Lê do Redis ou carrega e grava com validade em segundos. Erros de `load` não são gravados.
+ * Se o Redis falhar na leitura, o cache não derruba a página: responde `loadWithoutRedis`
+ * (por padrão, o próprio `load`) e nada é gravado.
  */
-export function cached<T>(key: string, ttlSeconds: number, load: () => Promise<T>): Promise<T> {
+export function cached<T>(
+  key: string,
+  ttlSeconds: number,
+  load: () => Promise<T>,
+  loadWithoutRedis: () => Promise<T> = load,
+): Promise<T> {
   const pending = inFlight.get(key);
   if (pending !== undefined) return pending as Promise<T>;
 
-  const promise = readThrough(key, ttlSeconds, load).finally(() => {
+  const promise = readThrough(key, ttlSeconds, load, loadWithoutRedis).finally(() => {
     inFlight.delete(key);
   });
   inFlight.set(key, promise);
   return promise;
 }
 
-async function readThrough<T>(key: string, ttlSeconds: number, load: () => Promise<T>): Promise<T> {
-  const redis = await readyRedis();
+/** Valor guardado, ou `miss`. Lança se o Redis não responder. */
+async function lookup<T>(
+  redis: Redis,
+  key: string,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  const hit = await redis.get(key);
+  if (hit === null) return { ok: false };
+  const parsed = parseCachedJson<T>(hit);
+  if (!parsed.ok) console.warn("Cache Redis com JSON inválido; buscando de novo", { key });
+  return parsed;
+}
 
-  if (redis !== null) {
-    try {
-      const hit = await redis.get(key);
-      if (hit !== null) {
-        const parsed = parseCachedJson<T>(hit);
-        if (parsed.ok) return parsed.value;
-        console.warn("Cache Redis com JSON inválido; buscando de novo", { key });
-      }
-    } catch (error) {
-      console.warn("Redis indisponível na leitura do cache", { key, error });
-    }
+async function readThrough<T>(
+  key: string,
+  ttlSeconds: number,
+  load: () => Promise<T>,
+  loadWithoutRedis: () => Promise<T>,
+): Promise<T> {
+  const redis = await readyRedis();
+  if (redis === null) return loadWithoutRedis();
+
+  try {
+    const hit = await lookup<T>(redis, key);
+    if (hit.ok) return hit.value;
+  } catch (error) {
+    console.warn("Redis indisponível na leitura do cache", { key, error });
+    return loadWithoutRedis();
   }
 
   const value = await load();
 
-  const writer = redis !== null && isReady(redis) ? redis : await readyRedis();
+  const writer = isReady(redis) ? redis : await readyRedis();
   if (writer !== null) {
     try {
       await writer.set(key, JSON.stringify(value), "EX", ttlSeconds);
@@ -121,6 +140,55 @@ async function readThrough<T>(key: string, ttlSeconds: number, load: () => Promi
     }
   }
   return value;
+}
+
+/** O Redis não respondeu a uma operação que não pode seguir sem ele. */
+export class CacheUnavailableError extends Error {
+  constructor(cause?: unknown) {
+    super("Redis indisponível.", { cause });
+    this.name = "CacheUnavailableError";
+  }
+}
+
+async function withRedis<T>(operation: (redis: Redis) => Promise<T>): Promise<T> {
+  const redis = await readyRedis();
+  if (redis === null) throw new CacheUnavailableError();
+  try {
+    return await operation(redis);
+  } catch (error) {
+    throw new CacheUnavailableError(error);
+  }
+}
+
+/** Só lê. `undefined` quando não há valor ou o Redis não respondeu. */
+export async function readCache<T>(key: string): Promise<T | undefined> {
+  try {
+    const hit = await withRedis((redis) => lookup<T>(redis, key));
+    return hit.ok ? hit.value : undefined;
+  } catch (error) {
+    console.warn("Redis indisponível na leitura do cache", { key, error });
+    return undefined;
+  }
+}
+
+/** Grava por cima do que houver. Lança CacheUnavailableError se não conseguir. */
+export async function writeCache(key: string, ttlSeconds: number, value: unknown): Promise<void> {
+  await withRedis((redis) => redis.set(key, JSON.stringify(value), "EX", ttlSeconds));
+}
+
+export type IntervalClaim =
+  { readonly claimed: true } | { readonly claimed: false; readonly waitMs: number };
+
+/**
+ * Reserva o intervalo de uma chave para um só chamador, entre todos os visitantes. A reserva não é
+ * devolvida: vence sozinha. Lança CacheUnavailableError se não conseguir.
+ */
+export function claimInterval(key: string, seconds: number): Promise<IntervalClaim> {
+  return withRedis(async (redis): Promise<IntervalClaim> => {
+    if ((await redis.set(key, "1", "EX", seconds, "NX")) === "OK") return { claimed: true };
+    // Negativo: a reserva venceu entre os dois comandos.
+    return { claimed: false, waitMs: Math.max(0, await redis.pttl(key)) };
+  });
 }
 
 /**
