@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { ENABLED_REGION_IDS, REGIONS, REGION_IDS, getRegion, isRegionId } from "./regions";
+import {
+  ENABLED_REGION_IDS,
+  REGIONS,
+  REGION_IDS,
+  getRegion,
+  isRegionId,
+  regionIn,
+  regionOf,
+} from "./regions";
 
 describe("registro de regiões", () => {
   it("cada chave do registro bate com o id da própria região", () => {
@@ -38,6 +46,13 @@ describe("registro de regiões", () => {
     for (const id of REGION_IDS) {
       if (REGIONS[id].routing !== "sea") expect(REGIONS[id].enabled).toBe(true);
     }
+  });
+
+  it("monta a preposição com o artigo de cada nome", () => {
+    expect([regionIn("br1"), regionOf("br1")]).toEqual(["no Brasil", "do Brasil"]);
+    expect([regionIn("kr"), regionOf("kr")]).toEqual(["na Coreia do Sul", "da Coreia do Sul"]);
+    expect([regionIn("ph2"), regionOf("ph2")]).toEqual(["nas Filipinas", "das Filipinas"]);
+    expect([regionIn("tw2"), regionOf("tw2")]).toEqual(["em Taiwan", "de Taiwan"]);
   });
 
   it("isRegionId aceita só ids cadastrados", () => {

@@ -18,27 +18,29 @@ export type RoutingCluster = "americas" | "asia" | "europe" | "sea";
 export interface Region {
   readonly id: string;
   readonly label: string;
+  /** Artigo que o nome pede em português ("no Brasil", "na Turquia"); `null`, sem artigo. */
+  readonly article: "o" | "a" | "as" | null;
   readonly routing: RoutingCluster;
   readonly enabled: boolean;
 }
 
 export const REGIONS = {
-  br1: { id: "br1", label: "Brasil", routing: "americas", enabled: true },
-  la1: { id: "la1", label: "LATAM Norte", routing: "americas", enabled: true },
-  la2: { id: "la2", label: "LATAM Sul", routing: "americas", enabled: true },
-  na1: { id: "na1", label: "América do Norte", routing: "americas", enabled: true },
-  kr: { id: "kr", label: "Coreia do Sul", routing: "asia", enabled: true },
-  jp1: { id: "jp1", label: "Japão", routing: "asia", enabled: true },
-  euw1: { id: "euw1", label: "Europa Oeste", routing: "europe", enabled: true },
-  eun1: { id: "eun1", label: "Europa Nordeste", routing: "europe", enabled: true },
-  tr1: { id: "tr1", label: "Turquia", routing: "europe", enabled: true },
-  ru: { id: "ru", label: "Rússia", routing: "europe", enabled: true },
-  oc1: { id: "oc1", label: "Oceania", routing: "sea", enabled: false },
-  ph2: { id: "ph2", label: "Filipinas", routing: "sea", enabled: false },
-  sg2: { id: "sg2", label: "Singapura", routing: "sea", enabled: false },
-  th2: { id: "th2", label: "Tailândia", routing: "sea", enabled: false },
-  tw2: { id: "tw2", label: "Taiwan", routing: "sea", enabled: false },
-  vn2: { id: "vn2", label: "Vietnã", routing: "sea", enabled: false },
+  br1: { id: "br1", label: "Brasil", article: "o", routing: "americas", enabled: true },
+  la1: { id: "la1", label: "LATAM Norte", article: "a", routing: "americas", enabled: true },
+  la2: { id: "la2", label: "LATAM Sul", article: "a", routing: "americas", enabled: true },
+  na1: { id: "na1", label: "América do Norte", article: "a", routing: "americas", enabled: true },
+  kr: { id: "kr", label: "Coreia do Sul", article: "a", routing: "asia", enabled: true },
+  jp1: { id: "jp1", label: "Japão", article: "o", routing: "asia", enabled: true },
+  euw1: { id: "euw1", label: "Europa Oeste", article: "a", routing: "europe", enabled: true },
+  eun1: { id: "eun1", label: "Europa Nordeste", article: "a", routing: "europe", enabled: true },
+  tr1: { id: "tr1", label: "Turquia", article: "a", routing: "europe", enabled: true },
+  ru: { id: "ru", label: "Rússia", article: "a", routing: "europe", enabled: true },
+  oc1: { id: "oc1", label: "Oceania", article: "a", routing: "sea", enabled: false },
+  ph2: { id: "ph2", label: "Filipinas", article: "as", routing: "sea", enabled: false },
+  sg2: { id: "sg2", label: "Singapura", article: null, routing: "sea", enabled: false },
+  th2: { id: "th2", label: "Tailândia", article: "a", routing: "sea", enabled: false },
+  tw2: { id: "tw2", label: "Taiwan", article: null, routing: "sea", enabled: false },
+  vn2: { id: "vn2", label: "Vietnã", article: "o", routing: "sea", enabled: false },
 } as const satisfies Record<string, Region>;
 
 export type RegionId = keyof typeof REGIONS;
@@ -58,4 +60,16 @@ export function isRegionId(value: string): value is RegionId {
 
 export function getRegion(id: RegionId): Region {
   return REGIONS[id];
+}
+
+/** "no Brasil", "na Coreia do Sul", "nas Filipinas", "em Taiwan". */
+export function regionIn(id: RegionId): string {
+  const { article, label } = REGIONS[id];
+  return `${article === null ? "em" : `n${article}`} ${label}`;
+}
+
+/** "do Brasil", "da Coreia do Sul", "das Filipinas", "de Taiwan". */
+export function regionOf(id: RegionId): string {
+  const { article, label } = REGIONS[id];
+  return `${article === null ? "de" : `d${article}`} ${label}`;
 }
