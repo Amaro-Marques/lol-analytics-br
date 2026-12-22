@@ -1,12 +1,5 @@
 {
   "skills": {
-    "redis-clustering": {
-      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
-      "computedHash": "034c6b0b6a9f2790d28e9fc03b0cd43b957bacd1c1cdd7bd136049f4fbf716f6",
-      "skillPath": "skills/redis-clustering/SKILL.md",
-      "source": "redis/agent-skills",
-      "sourceType": "github"
-    },
     "redis-connections": {
       "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
       "computedHash": "4c6e3df793e22814caa266f6c3a02afe7268cdf980c5f6c446081d867c7d817b",
@@ -18,27 +11,6 @@
       "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
       "computedHash": "90a1693b597e61a3224a203661e26022f94d2c17cea1f659d826cd783aea34d5",
       "skillPath": "skills/redis-core/SKILL.md",
-      "source": "redis/agent-skills",
-      "sourceType": "github"
-    },
-    "redis-docs-mcp": {
-      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
-      "computedHash": "9578b180d6dfcca0a65305e56c357514811ad274343847fe229fdedbcc416af7",
-      "skillPath": "skills/redis-docs-mcp/SKILL.md",
-      "source": "redis/agent-skills",
-      "sourceType": "github"
-    },
-    "redis-observability": {
-      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
-      "computedHash": "2a1d69344955231cd98e9ead250b482feb7a84d1197cc48d7846fdc0fa526af9",
-      "skillPath": "skills/redis-observability/SKILL.md",
-      "source": "redis/agent-skills",
-      "sourceType": "github"
-    },
-    "redis-search": {
-      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
-      "computedHash": "28292d817a70b845e1e9fe76f1374a868744a719b3e15061b0686500c49efec0",
-      "skillPath": "skills/redis-search/SKILL.md",
       "source": "redis/agent-skills",
       "sourceType": "github"
     },
@@ -54,13 +26,6 @@
       "computedHash": "0296c4662295dacfd1aac0cca198374bc5f8e36486c46da4f4c6060a4b4cc610",
       "skillPath": "SKILL.md",
       "source": "m1256569200-cmd/smart-commit",
-      "sourceType": "github"
-    },
-    "supabase": {
-      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
-      "computedHash": "2fbff32fd63b7d31585cacf0ed43e5bf8d05dd20d6c0c751d256cb967a00eec1",
-      "skillPath": "skills/supabase/SKILL.md",
-      "source": "supabase/agent-skills",
       "sourceType": "github"
     },
     "supabase-postgres-best-practices": {
