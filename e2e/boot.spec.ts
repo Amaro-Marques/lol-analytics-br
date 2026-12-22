@@ -54,7 +54,7 @@ test("next start encerra quando INGEST_REGIONS é inválida", async () => {
       });
     });
 
-    expect(exitCode).not.toBe(0);
+    expect(exitCode).toBe(1);
     expect(output).toMatch(/INGEST_REGIONS/);
     const apiKey = process.env.RIOT_API_KEY;
     if (apiKey) {
