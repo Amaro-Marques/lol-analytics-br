@@ -14,10 +14,12 @@ import {
   type Profile,
   type RankedSummary,
   type RecentMatch,
+  type RiotIdParts,
 } from "@/lib/profile";
 import { profileSummary, profileTags, type ProfileSummary } from "@/lib/profile-insights";
 import { RoleIcon } from "./meta-ui";
 import { ResultsStrip, TagList } from "./player-tags";
+import { ProfileRefresh } from "./profile-refresh";
 import { TIER_BADGE, TIER_TEXT, TONE_TEXT } from "./status-style";
 import { mainBaseClass, panelClass, primaryButtonClass, sectionTitleClass } from "./ui";
 import { WinRateBar } from "./win-rate-bar";
@@ -39,9 +41,19 @@ interface ProfileViewProps {
   readonly iconUrl: string | null;
   /** Link para a partida ao vivo. Ausente quando a página está desligada. */
   readonly liveGameHref?: string;
+  /** Riot ID do endereço, o mesmo que carregou o perfil: a atualização usa a mesma chave. */
+  readonly requested: RiotIdParts;
+  readonly renderedAtMs: number;
 }
 
-export function ProfileView({ profile, champions, iconUrl, liveGameHref }: ProfileViewProps) {
+export function ProfileView({
+  profile,
+  champions,
+  iconUrl,
+  liveGameHref,
+  requested,
+  renderedAtMs,
+}: ProfileViewProps) {
   const summary = profileSummary(profile.recent);
   const tags = profileTags(profile, summary, (championId) => {
     const usage = profile.topChampions.find((item) => item.championId === championId);
@@ -83,15 +95,25 @@ export function ProfileView({ profile, champions, iconUrl, liveGameHref }: Profi
           {tags.length > 0 ? <TagList tags={tags} className="mt-3" /> : null}
         </div>
 
-        {liveGameHref ? (
-          <Link
-            href={liveGameHref}
-            className={`${primaryButtonClass} flex h-10 items-center gap-2 px-4 text-sm sm:ml-auto`}
-          >
-            <span aria-hidden="true" className="size-2 rounded-full bg-ink" />
-            Ver partida ao vivo
-          </Link>
-        ) : null}
+        <ProfileRefresh
+          // O aviso de um jogador não passa para outro na navegação.
+          key={`${profile.region}:${requested.gameName}#${requested.tagLine}`}
+          region={profile.region}
+          gameName={requested.gameName}
+          tagLine={requested.tagLine}
+          fetchedAtMs={profile.fetchedAtMs}
+          renderedAtMs={renderedAtMs}
+        >
+          {liveGameHref ? (
+            <Link
+              href={liveGameHref}
+              className={`${primaryButtonClass} flex h-10 items-center gap-2 px-4 text-sm`}
+            >
+              <span aria-hidden="true" className="size-2 rounded-full bg-ink" />
+              Ver partida ao vivo
+            </Link>
+          ) : null}
+        </ProfileRefresh>
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-[21rem_minmax(0,1fr)]">

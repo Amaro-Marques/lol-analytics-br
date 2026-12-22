@@ -122,12 +122,15 @@ function league(puuid) {
   ];
 }
 
+/** Nível do jogador. Um teste muda para conferir a atualização do perfil. */
+let summonerLevel = 42;
+
 function summoner(puuid) {
   return {
     puuid,
     profileIconId: 29,
     revisionDate: 1,
-    summonerLevel: 42,
+    summonerLevel,
   };
 }
 
@@ -137,6 +140,12 @@ function send(response, status, body) {
 }
 
 function route(pathname) {
+  const level = pathname.match(/^\/__e2e__\/level\/(\d+)$/);
+  if (level) {
+    summonerLevel = Number(level[1]);
+    return { status: 200, body: { summonerLevel } };
+  }
+
   const accountById = pathname.match(
     /^\/riot\/account\/v1\/accounts\/by-riot-id\/([^/]+)\/([^/]+)$/,
   );

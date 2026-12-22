@@ -21,6 +21,10 @@ export const fieldClass =
 
 export const primaryButtonClass = `rounded-md bg-gold font-semibold text-ink hover:bg-gold-soft ${focusRing}`;
 
+export const secondaryButtonClass =
+  "rounded-md border border-field-line bg-raised font-semibold text-parchment hover:border-mist " +
+  `disabled:cursor-wait disabled:opacity-60 ${focusRing}`;
+
 export const pageTitleClass =
   "font-display text-3xl font-semibold text-balance text-parchment sm:text-4xl";
 

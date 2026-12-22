@@ -1,7 +1,10 @@
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
+import type { RiotClient } from "@lol/riot/client";
+import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { LeagueEntryDto, MatchDto } from "@lol/riot/schemas";
 import type { RegionId } from "@lol/shared/regions";
+import { cached } from "./redis";
 import { getRiotClient } from "./riot";
 
 /** Fila ranqueada solo/duo: id numérico (queueId) e tipo usado pela LEAGUE-V4. */
@@ -82,6 +85,8 @@ export interface Profile {
   readonly topChampions: readonly ChampionUsage[];
   /** Partidas listadas pela Riot que não puderam ser carregadas. */
   readonly unavailableMatches: number;
+  /** Quando os dados saíram da Riot, em milissegundos desde a época. */
+  readonly fetchedAtMs: number;
 }
 
 const GAME_NAME_PATTERN = /^.{3,16}$/u;
@@ -213,8 +218,27 @@ export function kdaLabel(
   return `${kills}/${deaths}/${assists}`;
 }
 
-async function fetchProfile(region: RegionId, gameName: string, tagLine: string): Promise<Profile> {
-  const riot = getRiotClient();
+/** Partida que a Riot não vai entregar numa nova tentativa: não existe ou veio fora do formato. */
+function isPermanentMatchFailure(error: unknown): boolean {
+  if (error instanceof RiotResponseError) return true;
+  return error instanceof RiotApiError && error.status === 404;
+}
+
+interface FetchProfileOptions {
+  readonly riot: RiotClient;
+  /** Partidas já carregadas. Partida encerrada não muda, então não é buscada de novo. */
+  readonly known?: readonly RecentMatch[];
+  /** Falha passageira em uma partida derruba a busca inteira, em vez de só ser contada. */
+  readonly strict?: boolean;
+}
+
+/** Consulta a Riot, sem cache. As regras de cache ficam em `loadProfile` e na atualização. */
+export async function fetchProfile(
+  region: RegionId,
+  gameName: string,
+  tagLine: string,
+  { riot, known = [], strict = false }: FetchProfileOptions,
+): Promise<Profile> {
   const account = await riot.getAccountByRiotId({ region, gameName, tagLine, priority: "user" });
 
   const [summoner, entries, matchIds] = await Promise.all([
@@ -230,23 +254,27 @@ async function fetchProfile(region: RegionId, gameName: string, tagLine: string)
     }),
   ]);
 
-  // Uma partida que falha não derruba o perfil: ela é contada e a página avisa.
+  const knownById = new Map(known.map((match) => [match.matchId, match]));
   const settled = await Promise.allSettled(
-    matchIds.map((matchId) => riot.getMatch({ region, matchId, priority: "user" })),
+    matchIds.map(async (matchId) => {
+      const loaded = knownById.get(matchId);
+      if (loaded !== undefined) return loaded;
+      const match = await riot.getMatch({ region, matchId, priority: "user" });
+      return recentMatchFrom(match, account.puuid);
+    }),
   );
 
+  // Uma partida que falha não derruba o perfil: ela é contada e a página avisa.
   const recent: RecentMatch[] = [];
   let unavailableMatches = 0;
   for (const result of settled) {
     if (result.status === "rejected") {
+      if (strict && !isPermanentMatchFailure(result.reason)) throw result.reason;
       unavailableMatches += 1;
-      continue;
-    }
-    const match = recentMatchFrom(result.value, account.puuid);
-    if (match === null) {
+    } else if (result.value === null) {
       unavailableMatches += 1;
     } else {
-      recent.push(match);
+      recent.push(result.value);
     }
   }
   recent.sort((a, b) => b.playedAtMs - a.playedAtMs);
@@ -261,21 +289,40 @@ async function fetchProfile(region: RegionId, gameName: string, tagLine: string)
     recent,
     topChampions: topChampionsFrom(recent.filter((match) => !isRemake(match))),
     unavailableMatches,
+    fetchedAtMs: Date.now(),
   };
 }
 
-const fetchProfileCached = unstable_cache(fetchProfile, ["profile", "v3"], {
+function visitProfile(region: RegionId, gameName: string, tagLine: string): Promise<Profile> {
+  return fetchProfile(region, gameName, tagLine, { riot: getRiotClient() });
+}
+
+/**
+ * Cache do Next, só para quando o Redis está fora. Ele devolve o valor vencido enquanto revalida,
+ * o que mostraria dados mais velhos que os de uma atualização já feita.
+ */
+const fetchProfileWithoutRedis = unstable_cache(visitProfile, ["profile", "v4"], {
   revalidate: PROFILE_CACHE_SECONDS,
 });
 
+/** Chave do perfil no Redis. Ignora maiúsculas, como a Riot. */
+export function profileCacheKey(region: RegionId, gameName: string, tagLine: string): string {
+  const id = normalizeRiotId(gameName, tagLine);
+  return `profile:v4:${region}:${id.gameName}#${id.tagLine}`;
+}
+
 /**
- * Busca o perfil na Riot, com cache de dez minutos por região e Riot ID. A chave ignora maiúsculas.
- * Erros não entram no cache, então a próxima visita tenta de novo. A versão da chave mudou quando
- * o perfil passou a ter flex e ícone, e de novo quando a chave ficou em minúsculas.
+ * Perfil com cache de dez minutos por região e Riot ID, no Redis, para a atualização pedida pelo
+ * visitante poder trocá-lo. Erros não entram no cache, então a próxima visita tenta de novo.
  */
 export const loadProfile = cache(
   (region: RegionId, gameName: string, tagLine: string): Promise<Profile> => {
     const id = normalizeRiotId(gameName, tagLine);
-    return fetchProfileCached(region, id.gameName, id.tagLine);
+    return cached(
+      profileCacheKey(region, gameName, tagLine),
+      PROFILE_CACHE_SECONDS,
+      () => visitProfile(region, id.gameName, id.tagLine),
+      () => fetchProfileWithoutRedis(region, id.gameName, id.tagLine),
+    );
   },
 );
