@@ -2,6 +2,8 @@
 
 Formato curto: contexto, decisão, consequência. Novas decisões entram no fim, com número sequencial.
 
+> As menções a "PROMPT §n" e ao "roteiro" se referem ao roteiro inicial do projeto, removido do repositório. A última versão está no [histórico do Git](https://github.com/Amaro-Marques/lol-analytics-br/blob/ea9101ee43a79aef797c187f4b6d5d142443f12d/docs/PROMPT.md).
+
 ## 001 — Monorepo com pnpm workspaces
 
 - **Contexto:** o roteiro pede web, worker e pacotes compartilhados no mesmo repositório (PROMPT §3).
