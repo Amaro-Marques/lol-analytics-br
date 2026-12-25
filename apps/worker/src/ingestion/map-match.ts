@@ -2,7 +2,7 @@ import type { MatchDto, MatchTimelineDto } from "@lol/riot/schemas";
 import type { MatchInsert, ParticipantInsert } from "@lol/db/ingestion";
 import { patchFromGameVersion } from "./patch";
 
-/** Fila ranqueada solo/duo. A ingestão só guarda essa fila (PROMPT §5.1). */
+/** Fila ranqueada solo/duo. A ingestão só guarda essa fila. */
 export const RANKED_SOLO_QUEUE_ID = 420;
 
 export interface MappedMatch {

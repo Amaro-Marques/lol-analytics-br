@@ -3,7 +3,7 @@
  * - chave gerada pelo banco (`bigint` identity) quando a chave é nossa;
  * - `text` quando a chave é o id natural da Riot (`match_id`, `puuid`), o que torna a ingestão
  *   idempotente pela própria chave (`insert ... on conflict do nothing`);
- * - toda tabela tem `region`: dados e limites da Riot são por região (PROMPT §5.3);
+ * - toda tabela tem `region`: dados e limites da Riot são por região;
  * - `timestamptz` para datas, `numeric(10,2)` para decimais, nomes em snake_case minúsculo.
  *
  * Índices de FK: a coluna FK fica como primeira coluna de um índice único ou composto, que já
