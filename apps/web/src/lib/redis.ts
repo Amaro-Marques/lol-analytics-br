@@ -2,7 +2,7 @@ import { Redis } from "ioredis";
 
 let client: Redis | undefined;
 
-/** Conexão Redis do web, criada na primeira chamada. Só serve de cache. */
+/** Conexão Redis do web, criada na primeira chamada. Cache e limite da Riot. */
 function getRedis(): Redis {
   if (client === undefined) {
     const url = process.env.REDIS_URL;
@@ -189,6 +189,35 @@ export function claimInterval(key: string, seconds: number): Promise<IntervalCla
     // Negativo: a reserva venceu entre os dois comandos.
     return { claimed: false, waitMs: Math.max(0, await redis.pttl(key)) };
   });
+}
+
+const LIMITER_COMMAND_TIMEOUT_MS = 500;
+
+/**
+ * EVAL do limiter da Riot, na mesma conexão do cache. Rejeita se o Redis não responder em 500 ms,
+ * para o site cair no limite local conservador.
+ */
+export async function evalLimiterScript(
+  script: string,
+  keys: readonly string[],
+  args: readonly string[],
+): Promise<unknown> {
+  const redis = await readyRedis();
+  if (redis === null) throw new Error("Redis do limite indisponível");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      redis.eval(script, keys.length, ...keys, ...args),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("Redis do limite não respondeu a tempo")),
+          LIMITER_COMMAND_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /**

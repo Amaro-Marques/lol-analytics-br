@@ -20,8 +20,8 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
   it("atende user, depois user-bulk, depois ingest", async () => {
     const limiter = create();
     const until = Date.now() + 1_000;
-    limiter.blockApp("p:br1", until);
-    limiter.observeAppLimit("p:br1", [{ limit: 1, seconds: 1 }]);
+    await limiter.blockApp("p:br1", until);
+    await limiter.observeAppLimit("p:br1", [{ limit: 1, seconds: 1 }]);
     const granted: string[] = [];
     const track = (label: string, priority: "user" | "user-bulk" | "ingest") =>
       void limiter
@@ -47,7 +47,7 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
 
   it("um método bloqueado não segura outro método do mesmo escopo", async () => {
     const limiter = create();
-    limiter.blockMethod("p:br1", SUMMONER, Date.now() + 60_000);
+    await limiter.blockMethod("p:br1", SUMMONER, Date.now() + 60_000);
     const granted: string[] = [];
 
     void limiter
@@ -66,7 +66,7 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
 
   it("não deixa o bloqueio de p:br1 segurar la1", async () => {
     const limiter = create();
-    limiter.blockMethod("p:br1", SUMMONER, Date.now() + 60_000);
+    await limiter.blockMethod("p:br1", SUMMONER, Date.now() + 60_000);
     const granted: string[] = [];
 
     void limiter
@@ -82,7 +82,7 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
 
   it("faz br1, la1, la2 e na1 dividirem r:americas no MATCH-V5 e no ACCOUNT-V1", async () => {
     const limiter = create();
-    limiter.observeAppLimit("r:americas", [{ limit: 1, seconds: 1 }]);
+    await limiter.observeAppLimit("r:americas", [{ limit: 1, seconds: 1 }]);
     const granted: string[] = [];
     const track = (label: string, region: "br1" | "la1" | "la2" | "na1", method: string) =>
       void limiter.acquire({ region, method, priority: "ingest" }).then(() => granted.push(label));
@@ -101,8 +101,8 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
 
   it("separa p:br1 e p:la1 no SUMMONER-V4", async () => {
     const limiter = create();
-    limiter.observeAppLimit("p:br1", [{ limit: 1, seconds: 1 }]);
-    limiter.observeAppLimit("p:la1", [{ limit: 1, seconds: 1 }]);
+    await limiter.observeAppLimit("p:br1", [{ limit: 1, seconds: 1 }]);
+    await limiter.observeAppLimit("p:la1", [{ limit: 1, seconds: 1 }]);
     const granted: string[] = [];
     const track = (label: string, region: "br1" | "la1", method: string) =>
       void limiter.acquire({ region, method, priority: "user" }).then(() => granted.push(label));
@@ -120,7 +120,7 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
 
   it("concede 3 de 5 quando só há 3 vagas", async () => {
     const limiter = create();
-    limiter.observeAppLimit("p:br1", [{ limit: 3, seconds: 60 }]);
+    await limiter.observeAppLimit("p:br1", [{ limit: 3, seconds: 60 }]);
     const granted: number[] = [];
     const pending = Array.from({ length: 5 }, (_, index) =>
       limiter
@@ -138,7 +138,7 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
 
   it("rejeita com RiotBusyError quando o prazo vence e não consome a vaga", async () => {
     const limiter = create();
-    limiter.observeAppLimit("p:br1", [{ limit: 1, seconds: 10 }]);
+    await limiter.observeAppLimit("p:br1", [{ limit: 1, seconds: 10 }]);
     await limiter.acquire({ region: "br1", method: SUMMONER, priority: "user" });
 
     const rejected = limiter
@@ -180,7 +180,7 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
 
   it("rejeita na hora quando maxWaitMs é 0 e a vaga não existe", async () => {
     const limiter = create();
-    limiter.blockApp("p:br1", Date.now() + 10_000);
+    await limiter.blockApp("p:br1", Date.now() + 10_000);
     const result = limiter
       .acquire({ region: "br1", method: SUMMONER, priority: "user", maxWaitMs: 0 })
       .then(
@@ -194,7 +194,7 @@ export function runRateLimiterContract({ create, advance }: LimiterContract): vo
 
   it("sem maxWaitMs espera a vaga além de um prazo curto", async () => {
     const limiter = create();
-    limiter.observeAppLimit("p:br1", [{ limit: 1, seconds: 5 }]);
+    await limiter.observeAppLimit("p:br1", [{ limit: 1, seconds: 5 }]);
     await limiter.acquire({ region: "br1", method: SUMMONER, priority: "ingest" });
 
     let state = "esperando";

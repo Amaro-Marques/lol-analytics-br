@@ -77,11 +77,12 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 
 - `RIOT_API_KEY`: chave da Riot Developer Portal. Nunca commitar nem expor ao client.
 - `DATABASE_URL`: conexão de Postgres.
-- `REDIS_URL`: conexão de Redis. Ela guarda o cache do perfil e da partida ao vivo, guarda o intervalo do botão Atualizar e é a fila do worker (BullMQ, [apps/worker/src/index.ts](apps/worker/src/index.ts)). Obrigatória: sem ela, ou com um valor que não é URL, o site não sobe (decisões 005 e 035). Se o Redis cair depois que o site subiu:
+- `REDIS_URL`: conexão de Redis. Ela guarda o cache do perfil e da partida ao vivo, guarda o intervalo do botão Atualizar, é a fila do worker (BullMQ, [apps/worker/src/index.ts](apps/worker/src/index.ts)) e guarda o limite compartilhado da Riot. O site e o worker precisam apontar o limite para o mesmo Redis. Obrigatória: sem ela, ou com um valor que não é URL, o site não sobe (decisões 005 e 035). Se o Redis cair depois que o site subiu:
   - a página do perfil segue: busca na Riot e guarda o perfil por 10 minutos no cache do Next, no lugar do Redis. Nada é gravado no Redis;
   - o botão Atualizar não chama a Riot e mostra "Atualização indisponível agora.", porque não consegue impor o intervalo de 2 minutos;
   - a partida ao vivo (com `LIVE_GAME_ENABLED=true`) não tem cache do Next: consulta a Riot direto;
   - enquanto a primeira conexão ainda está abrindo, a página espera no máximo 400 ms por ela. Depois que o Redis caiu, não espera (decisão 028).
+- `RIOT_LIMIT_REDIS_URL`: opcional, só o worker. Redis do limite da Riot. Ausente, o worker usa `REDIS_URL`. Serve quando a fila BullMQ fica num Redis e o site em outro: o limite tem de ser o mesmo Redis do site.
 - `INGEST_REGIONS`: regiões ingeridas e servidas pelo site, separadas por vírgula. Padrão `br1`. Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts). O cluster `sea` está desligado até o roteamento ser confirmado (decisões 004 e 031).
   - Espaços, maiúsculas e ids repetidos são normalizados: `" BR1, kr ,br1"` vira `br1,kr`.
   - A primeira região da lista é o padrão do `/meta` e dos formulários de busca. Ela também define o nome da região exibido na home, no `/meta`, na página de campeão e nos metadados: com `br1` aparece "Brasil"; com `kr,br1`, "Coreia do Sul".
@@ -91,7 +92,7 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 - `LIVE_GAME_ENABLED`: liga a página de partida ao vivo (padrão `false`).
 - `LIVE_GAME_STATS_ENABLED`: liga as estatísticas recentes, a maestria e as marcas por jogador (duo, sequência, main, autofill...) na partida ao vivo (padrão `false`). Elas não estão no cliente da partida: manter `false` em produção até a Riot aprovar esse uso (decisões 023 e 024).
 
-Os parâmetros da ingestão e da agregação (profundidade, janela de partidas, intervalos, amostra mínima e concorrência) ficam em [apps/worker/src/config.ts](apps/worker/src/config.ts), para não crescer a lista de variáveis. Rode um único processo de worker por ambiente: o rate limit do cliente Riot fica em memória, e dois processos somariam o limite.
+Os parâmetros da ingestão e da agregação (profundidade, janela de partidas, intervalos, amostra mínima e concorrência) ficam em [apps/worker/src/config.ts](apps/worker/src/config.ts), para não crescer a lista de variáveis. Site e worker precisam apontar o limite da Riot para o mesmo Redis (`REDIS_URL` no site; `RIOT_LIMIT_REDIS_URL` ou `REDIS_URL` no worker).
 
 ## Atualizar o perfil
 

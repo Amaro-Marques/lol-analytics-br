@@ -1,4 +1,5 @@
 import { createRiotClient } from "@lol/riot/client";
+import { createWorkerRiotLimiter } from "./riot-limiter";
 import { createDb } from "@lol/db/client";
 import { parseServerEnv } from "@lol/shared/env";
 import { Redis } from "ioredis";
@@ -21,8 +22,8 @@ const logger = pino({ name: "worker", level: "info" });
 const REPORT_INTERVAL_MS = 60_000;
 
 /**
- * Composição do worker: conexões, cliente Riot, fila, agendador de sementes e relatório. Um
- * processo por ambiente, porque o rate limit do cliente Riot é controlado em memória.
+ * Composição do worker: conexões, cliente Riot, fila, agendador de sementes e relatório.
+ * O limite da Riot fica no Redis, compartilhado com o site.
  */
 async function main(): Promise<void> {
   const env = parseServerEnv(process.env);
@@ -31,7 +32,16 @@ async function main(): Promise<void> {
   const metrics = createMetrics();
   const { db, close: closeDb } = createDb(env.DATABASE_URL);
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
-  const riot = createRiotClient({ apiKey: env.RIOT_API_KEY, onResponse: metrics.riotResponse });
+  const riotLimit = createWorkerRiotLimiter({
+    apiKey: env.RIOT_API_KEY,
+    redisUrl: env.RIOT_LIMIT_REDIS_URL ?? env.REDIS_URL,
+    logger,
+  });
+  const riot = createRiotClient({
+    apiKey: env.RIOT_API_KEY,
+    limiter: riotLimit.limiter,
+    onResponse: metrics.riotResponse,
+  });
   const queue = createIngestQueue(connection);
   const enqueue = createEnqueue(queue);
 
@@ -86,6 +96,7 @@ async function main(): Promise<void> {
       await worker.close();
       await queue.close();
       await connection.quit();
+      await riotLimit.close();
       await closeDb();
     } catch (error) {
       logger.error({ err: error }, "Falha ao encerrar o worker");

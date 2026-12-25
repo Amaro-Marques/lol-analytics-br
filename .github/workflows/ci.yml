@@ -15,11 +15,22 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       # Valores fictícios só para validar env nos passos que precisam. Nunca colocar segredos reais aqui.
       RIOT_API_KEY: RGAPI-ci-placeholder
       DATABASE_URL: postgres://lol:lol@localhost:5432/lol_analytics
       REDIS_URL: redis://localhost:6379
+      REDIS_TEST_URL: redis://localhost:6379
       INGEST_REGIONS: br1
       INGEST_MIN_TIER: DIAMOND
     steps:
