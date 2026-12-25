@@ -6,7 +6,7 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { type BuildHref, ChampionBuilds } from "@/components/champion-build";
 import { ChampionPageLoading } from "@/components/page-loading";
-import { RateBar, RoleTabs, TierBadge } from "@/components/meta-ui";
+import { PendingPatchNotice, RateBar, RoleTabs, TierBadge } from "@/components/meta-ui";
 import { linkClass, mainBaseClass, panelClass, sectionTitleClass } from "@/components/ui";
 import {
   loadChampionAbilities,
@@ -17,7 +17,7 @@ import {
   runeIndexFrom,
   type ChampionInfo,
 } from "@/lib/ddragon";
-import { buildsForChampion, latestPatch, statsForPatch } from "@/lib/meta";
+import { buildsForChampion, patchInUse, statsForPatch } from "@/lib/meta";
 import {
   championHref,
   laneSlug,
@@ -61,7 +61,7 @@ function single(value: string | string[] | undefined): string | undefined {
 export async function generateMetadata({ params }: ChampionPageProps): Promise<Metadata> {
   const { champion: param, lane } = await params;
   const region = getDefaultRegion();
-  const patch = await latestPatch(region);
+  const patch = (await patchInUse(region))?.patch ?? null;
   const champions =
     patch === null ? new Map<number, ChampionInfo>() : await loadChampionIndex(patch);
   const resolved = resolveChampion(param, champions);
@@ -104,8 +104,9 @@ async function ChampionContent({ params, searchParams }: ChampionPageProps) {
 
   // Uma leitura só: o rótulo e as consultas falam da mesma região.
   const region = getDefaultRegion();
-  const patch = await latestPatch(region);
-  if (patch === null) notFound();
+  const inUse = await patchInUse(region);
+  if (inUse === null) notFound();
+  const { patch } = inUse;
 
   // O índice de campeões traduz o nome da URL no id; o resto só começa depois dele, mas as
   // consultas que não dependem do campeão já saem agora.
@@ -221,6 +222,7 @@ async function ChampionContent({ params, searchParams }: ChampionPageProps) {
             <p className="mt-1 text-sm text-mist">
               Patch {patch}, ranqueada solo/duo {regionIn(region)}
             </p>
+            <PendingPatchNotice inUse={inUse} />
           </div>
           <div className="flex items-center gap-3 sm:ml-auto">
             <TierBadge tier={current.tier} size="lg" />

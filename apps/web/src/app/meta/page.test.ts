@@ -23,7 +23,7 @@ vi.mock("@/lib/regions", () => ({
 }));
 
 vi.mock("@/lib/meta", () => ({
-  latestPatch: async () => "16.23",
+  patchInUse: async () => ({ patch: "16.23", pending: null }),
   statsForPatch: async () => [
     {
       role: "MIDDLE",

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import type { PatchInUse } from "@/lib/meta";
 import { formatPercent, metaWinRateTone, type Tier } from "@/lib/meta-view";
 import { TONE_FILL, TONE_TEXT } from "./status-style";
 import { focusRing } from "./ui";
@@ -12,6 +13,16 @@ export const TIER_STYLE: Readonly<Record<Tier, string>> = {
   C: "border-line bg-raised text-mist",
   D: "border-bad/40 bg-bad/10 text-bad",
 };
+
+/** Diz qual patch está na tela quando o mais novo ainda não tem amostra. */
+export function PendingPatchNotice({ inUse }: { readonly inUse: PatchInUse }) {
+  if (inUse.pending === null) return null;
+  return (
+    <p className="mt-1 text-sm text-mist">
+      {`O patch ${inUse.pending} já saiu. Mostramos o ${inUse.patch} até haver partidas suficientes.`}
+    </p>
+  );
+}
 
 /** Selo do tier. Sem tier (amostra pequena), mostra um traço. */
 export function TierBadge({
