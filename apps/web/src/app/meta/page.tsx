@@ -3,12 +3,12 @@ import { permanentRedirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { REGIONS, regionIn } from "@lol/shared/regions";
 import { MIN_SAMPLE_GAMES } from "@lol/shared/stats";
-import { RoleTabs, TIER_STYLE } from "@/components/meta-ui";
+import { PendingPatchNotice, RoleTabs, TIER_STYLE } from "@/components/meta-ui";
 import { TierListControls, TierListEmpty } from "@/components/tier-list-controls";
 import { TierTable } from "@/components/tier-table";
 import { mainClass, pageTitleClass } from "@/components/ui";
 import { loadChampionIndex, type ChampionInfo } from "@/lib/ddragon";
-import { latestPatch, statsForPatch } from "@/lib/meta";
+import { patchInUse, statsForPatch } from "@/lib/meta";
 import { laneSlug, roleFromLane, tierListHref } from "@/lib/meta-routes";
 import { championLabel, filterChampionsByQuery, sortTierRows } from "@/lib/tier-list-filter";
 import {
@@ -74,7 +74,8 @@ export default async function MetaPage({ searchParams }: MetaPageProps) {
 async function MetaContent({ searchParams }: MetaPageProps) {
   // Uma leitura só: o rótulo e as consultas falam da mesma região.
   const region = getDefaultRegion();
-  const [params, patch] = await Promise.all([searchParams, latestPatch(region)]);
+  const [params, inUse] = await Promise.all([searchParams, patchInUse(region)]);
+  const patch = inUse?.patch ?? null;
   const state = parseTierListParams(params);
   const legacyHref = tierListHrefFromPosicao(params.posicao, state);
   if (legacyHref !== undefined) permanentRedirect(legacyHref);
@@ -100,6 +101,7 @@ async function MetaContent({ searchParams }: MetaPageProps) {
               ? `${REGIONS[region].label}, ainda sem patch com estatísticas`
               : `Patch ${patch}, ranqueada solo/duo ${regionIn(region)}`}
           </p>
+          {inUse === null ? null : <PendingPatchNotice inUse={inUse} />}
         </div>
         <dl
           className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-mist"

@@ -10,7 +10,12 @@ import HomePage from "./page";
 
 const mocks = vi.hoisted(() => ({
   connection: vi.fn(async () => {}),
-  latestPatch: vi.fn(async (_region?: string): Promise<string | null> => "16.23"),
+  patchInUse: vi.fn(
+    async (_region?: string): Promise<{ patch: string; pending: string | null } | null> => ({
+      patch: "16.23",
+      pending: null,
+    }),
+  ),
   statsForPatch: vi.fn(async (_patch: string, _region?: string) => [
     {
       role: "MIDDLE",
@@ -26,7 +31,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/meta", () => ({
-  latestPatch: mocks.latestPatch,
+  patchInUse: mocks.patchInUse,
   statsForPatch: mocks.statsForPatch,
   buildsForChampion: mocks.buildsForChampion,
 }));
@@ -120,7 +125,7 @@ describe.each(cases)("nome da região com INGEST_REGIONS=$regions", (expected) =
   }
 
   function expectQueriesFor(region: string): void {
-    expect(mocks.latestPatch.mock.calls).toEqual([[region]]);
+    expect(mocks.patchInUse.mock.calls).toEqual([[region]]);
     expect(mocks.statsForPatch.mock.calls).toEqual([["16.23", region]]);
   }
 
@@ -158,7 +163,7 @@ describe.each(cases)("nome da região com INGEST_REGIONS=$regions", (expected) =
 
   it("na tier list ainda sem patch", async () => {
     stubIngestRegions(expected.regions);
-    mocks.latestPatch.mockResolvedValueOnce(null);
+    mocks.patchInUse.mockResolvedValueOnce(null);
     const text = await metaText();
     expect(text).toContain(`${expected.name}, ainda sem patch com estatísticas`);
     expectOnlyThisRegion(text);
@@ -179,9 +184,31 @@ describe.each(cases)("nome da região com INGEST_REGIONS=$regions", (expected) =
       params: championParams(),
       searchParams: Promise.resolve({}),
     });
-    expect(mocks.latestPatch.mock.calls).toEqual([[expected.region]]);
+    expect(mocks.patchInUse.mock.calls).toEqual([[expected.region]]);
     expect(metadata.description).toBe(
       `Runas, itens, feitiços, ordem de habilidades e tier de Ahri no Meio ${expected.in}.`,
     );
+  });
+});
+
+describe("aviso de patch novo", () => {
+  const notice = "O patch 16.24 já saiu. Mostramos o 16.23 até haver partidas suficientes.";
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ["na tier list", metaText],
+    ["na página do campeão", championText],
+  ])("%s, só quando o patch mais novo ainda não tem amostra", async (_where, render) => {
+    stubIngestRegions("br1");
+    expect(await render()).not.toContain("já saiu");
+
+    mocks.patchInUse.mockResolvedValueOnce({ patch: "16.23", pending: "16.24" });
+    const text = await render();
+    expect(text).toContain(notice);
+    expect(text).toContain("Patch 16.23, ranqueada solo/duo no Brasil");
   });
 });

@@ -1,15 +1,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { loadChampionIndex } from "@/lib/ddragon";
-import { latestPatch, statsForPatch } from "@/lib/meta";
+import { patchInUse, statsForPatch } from "@/lib/meta";
 import { groupByRole, ROLE_LABELS, tierRows } from "@/lib/meta-view";
 import { championHref } from "@/lib/meta-routes";
 import { RateBar, RoleIcon, TierBadge } from "./meta-ui";
 import { focusRing, panelClass, sectionTitleClass } from "./ui";
 
 async function loadHighlights() {
-  const patch = await latestPatch();
-  if (patch === null) return null;
+  const inUse = await patchInUse();
+  if (inUse === null) return null;
+  const { patch } = inUse;
   const [rows, champions] = await Promise.all([statsForPatch(patch), loadChampionIndex(patch)]);
   const picks = groupByRole(rows).flatMap((group) => {
     const [best] = tierRows(group.rows);
@@ -19,7 +20,7 @@ async function loadHighlights() {
 }
 
 /**
- * O campeão mais bem ranqueado de cada posição no patch atual, com a arte de fundo. Fica fora da
+ * O campeão mais bem ranqueado de cada posição no patch em uso, com a arte de fundo. Fica fora da
  * página quando ainda não há estatísticas ou quando o banco não responde: a home não depende dele.
  */
 export async function PatchHighlights() {

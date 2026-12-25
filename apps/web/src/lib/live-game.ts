@@ -2,7 +2,7 @@ import { cache } from "react";
 import { RiotApiError } from "@lol/riot/errors";
 import type { CurrentGameInfoDto, MatchDto } from "@lol/riot/schemas";
 import type { RegionId } from "@lol/shared/regions";
-import { latestPatch, statsForPatch } from "./meta";
+import { patchInUse, statsForPatch } from "./meta";
 import { ROLE_ORDER } from "./meta-view";
 import {
   type ChampionUsage,
@@ -474,14 +474,14 @@ export function loadRecentStats(
 }
 
 /**
- * Distribuição de posições por campeão no patch mais recente da região, para estimar quem joga
+ * Distribuição de posições por campeão no patch em uso na região, para estimar quem joga
  * onde. Sem banco ou sem dados, devolve vazio e a estimativa usa só os feitiços.
  */
 export async function loadRoleDistribution(region: RegionId): Promise<RoleDistribution> {
   try {
-    const patch = await latestPatch(region);
-    if (patch === null) return new Map();
-    return roleDistributionFrom(await statsForPatch(patch, region));
+    const inUse = await patchInUse(region);
+    if (inUse === null) return new Map();
+    return roleDistributionFrom(await statsForPatch(inUse.patch, region));
   } catch (error) {
     console.warn("Meta indisponível; posições estimadas só pelos feitiços.", { region, error });
     return new Map();

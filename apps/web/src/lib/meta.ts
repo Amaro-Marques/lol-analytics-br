@@ -1,6 +1,9 @@
 import { unstable_cache } from "next/cache";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
+import { listPatchSamples, type PatchSample } from "@lol/db/aggregation";
 import { championBuildOptions, championRoleStats } from "@lol/db/schema";
+import { comparePatches } from "@lol/shared/patch";
+import { ROLES } from "@lol/shared/roles";
 import { getDb } from "./db";
 import type { BuildOptionRow, StatRow } from "./meta-view";
 import { getDefaultRegion } from "./regions";
@@ -25,19 +28,45 @@ function toStatRow(record: StatRecord): StatRow {
   };
 }
 
+/** Campeões com amostra que cada posição precisa ter para o patch estar pronto (DECISIONS, 037). */
+export const MIN_RANKED_CHAMPIONS_PER_ROLE = 10;
+
+export interface PatchInUse {
+  readonly patch: string;
+  /** Patch mais novo que ainda não tem amostra. Null quando `patch` já é o mais novo. */
+  readonly pending: string | null;
+}
+
 /**
- * Patch mais recente com estatística na região. Compara as partes numéricas do patch, então
- * "16.9" fica antes de "16.10".
+ * Escolhe entre os dois patches mais novos: o mais novo que estiver pronto; se nenhum estiver, o
+ * que tiver mais campeões com amostra, depois mais jogos, e por fim o mais novo. Sem linhas, null.
  */
-async function queryLatestPatch(region: string): Promise<string | null> {
-  const [row] = await getDb()
-    .select({ patch: championRoleStats.patch })
-    .from(championRoleStats)
-    .where(eq(championRoleStats.region, region))
-    .groupBy(championRoleStats.patch)
-    .orderBy(desc(sql`string_to_array(${championRoleStats.patch}, '.')::int[]`))
-    .limit(1);
-  return row?.patch ?? null;
+export function choosePatch(samples: readonly PatchSample[]): PatchInUse | null {
+  const candidates = [...new Set(samples.map((sample) => sample.patch))]
+    .toSorted((a, b) => comparePatches(b, a))
+    .slice(0, 2);
+  const [newest] = candidates;
+  if (newest === undefined) return null;
+
+  const rankedIn = (patch: string, role: string) =>
+    samples.find((sample) => sample.patch === patch && sample.role === role)?.ranked ?? 0;
+  const isReady = (patch: string) =>
+    ROLES.every((role) => rankedIn(patch, role) >= MIN_RANKED_CHAMPIONS_PER_ROLE);
+  const total = (patch: string, field: "ranked" | "games") =>
+    samples.reduce((sum, sample) => (sample.patch === patch ? sum + sample[field] : sum), 0);
+  // Positivo quando `a` tem mais amostra que `b`.
+  const compareSamples = (a: string, b: string) =>
+    total(a, "ranked") - total(b, "ranked") || total(a, "games") - total(b, "games");
+  // Os candidatos vão do mais novo ao mais antigo: no empate total, fica o primeiro.
+  const patch =
+    candidates.find(isReady) ??
+    candidates.reduce((best, other) => (compareSamples(other, best) > 0 ? other : best));
+
+  return { patch, pending: patch === newest ? null : newest };
+}
+
+async function queryPatchInUse(region: string): Promise<PatchInUse | null> {
+  return choosePatch(await listPatchSamples(getDb(), region));
 }
 
 /** Todas as linhas de um patch na região. */
@@ -102,7 +131,12 @@ async function queryBuildsForChampion(
 }
 
 // O Next põe os argumentos na chave do cache, então cada patch e cada campeão tem a sua entrada.
-const cachedLatestPatch = unstable_cache(queryLatestPatch, ["meta", "latest-patch"], CACHE_OPTIONS);
+// Chave própria: o cache da Vercel sobrevive ao deploy, e a antiga guardava só o texto do patch.
+const cachedPatchInUse = unstable_cache(
+  queryPatchInUse,
+  ["meta", "patch-in-use", "v1"],
+  CACHE_OPTIONS,
+);
 const cachedStatsForPatch = unstable_cache(
   queryStatsForPatch,
   ["meta", "stats-for-patch"],
@@ -128,8 +162,8 @@ export function buildsForChampion(
   return cachedBuildsForChampion(championId, patch, region);
 }
 
-export function latestPatch(region = getDefaultRegion()): Promise<string | null> {
-  return cachedLatestPatch(region);
+export function patchInUse(region = getDefaultRegion()): Promise<PatchInUse | null> {
+  return cachedPatchInUse(region);
 }
 
 export function statsForPatch(patch: string, region = getDefaultRegion()): Promise<StatRow[]> {
