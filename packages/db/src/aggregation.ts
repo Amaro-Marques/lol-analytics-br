@@ -23,16 +23,38 @@ export interface RoleCount {
   readonly wins: number;
 }
 
+/** Impressão digital de um patch: quantas partidas há e quando a última entrou. */
+export interface PatchFingerprint {
+  readonly patch: string;
+  readonly matchCount: number;
+  /** `max(ingested_at)::text`, no formato que o Postgres devolve. */
+  readonly maxIngestedAt: string;
+}
+
 /**
- * Patches com partidas gravadas na região. Sem ordem garantida: ordenar o texto erra entre "16.9"
- * e "16.10", e a agregação não depende da ordem.
+ * Patches com partidas gravadas na região, com a contagem e o instante da última ingestão.
+ * Substitui a lista só de nomes: a agregação compara essa impressão digital com o marco gravado.
+ * Sem ordem garantida: ordenar o texto erra entre "16.9" e "16.10", e a agregação não depende
+ * da ordem.
  */
-export async function listPatches(db: Database, region: string): Promise<string[]> {
+export async function listPatchFingerprints(
+  db: Database,
+  region: string,
+): Promise<PatchFingerprint[]> {
   const rows = await db
-    .selectDistinct({ patch: matches.patch })
+    .select({
+      patch: matches.patch,
+      matchCount: sql<number>`count(*)::int`,
+      maxIngestedAt: sql<string>`max(${matches.ingestedAt})::text`,
+    })
     .from(matches)
-    .where(eq(matches.region, region));
-  return rows.map((row) => row.patch);
+    .where(eq(matches.region, region))
+    .groupBy(matches.patch);
+  return rows.map((row) => ({
+    patch: row.patch,
+    matchCount: row.matchCount,
+    maxIngestedAt: row.maxIngestedAt,
+  }));
 }
 
 /**
