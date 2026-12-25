@@ -11,6 +11,7 @@ import {
   type Profile,
 } from "./profile";
 import {
+  isAccountByRiotIdNotFound,
   isAccountNotFound,
   rejectIfProfileMissing,
   rememberMissingProfile,
@@ -82,7 +83,9 @@ export async function refreshProfile(
     await writeCache(key, PROFILE_CACHE_SECONDS, profile);
     return { status: "updated", nextAtMs: profile.fetchedAtMs + REFRESH_MS };
   } catch (error) {
-    if (isAccountNotFound(error)) await rememberMissingProfile(region, id.gameName, id.tagLine);
+    if (isAccountByRiotIdNotFound(error)) {
+      await rememberMissingProfile(region, id.gameName, id.tagLine);
+    }
     return { status: "failed", error, nextAtMs: reservedUntilMs };
   }
 }

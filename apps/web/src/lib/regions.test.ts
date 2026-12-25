@@ -15,7 +15,6 @@ vi.mock("./riot", () => {
     throw new Error("a Riot não deveria ser chamada");
   };
   return {
-    getRiotClient: forbidden,
     getVisitRiotClient: forbidden,
     getLiveRiotClient: forbidden,
     getLiveBulkRiotClient: forbidden,

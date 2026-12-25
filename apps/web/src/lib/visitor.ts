@@ -43,6 +43,8 @@ async function visitorIp(): Promise<string | null> {
     const list = await headers();
     return visitorIpFromHeaders((name) => list.get(name));
   } catch {
+    // Sem o IP o teto não vale nesta busca. O aviso não leva endereço.
+    console.warn("Falha ao ler o IP do visitante; o teto por visitante fica desligado nesta busca");
     return null;
   }
 }
@@ -64,37 +66,69 @@ function firstAddress(value: string | null): string | null {
   return first === "" ? null : first;
 }
 
-/** IPv6 entra pelo /64. IPv4 fica o endereço inteiro. Inválido vira null. */
+/**
+ * IPv6 entra pelo /64. IPv4 fica o endereço inteiro. IPv4 embutido (`::ffff:a.b.c.d` ou a
+ * forma hexadecimal) conta como o IPv4. Inválido vira null.
+ */
 export function normalizeVisitorIp(value: string): string | null {
   const trimmed = stripBrackets(value.trim());
   const version = isIP(trimmed);
   if (version === 4) return trimmed;
   if (version !== 6) return null;
-  return ipv6Prefix64(trimmed);
+  const parts = expandIpv6(trimmed);
+  if (parts === null) return null;
+  const mapped = mappedIpv4(parts);
+  if (mapped !== null) return mapped;
+  return `${parts.slice(0, 4).join(":")}::/64`;
 }
 
 function stripBrackets(value: string): string {
   return value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value;
 }
 
-function ipv6Prefix64(ip: string): string | null {
-  const parts = expandIpv6(ip);
-  if (parts === null) return null;
-  return `${parts.slice(0, 4).join(":")}::/64`;
-}
-
 function expandIpv6(ip: string): string[] | null {
   const [head, tail] = ip.split("::");
   if (ip.split("::").length > 2) return null;
-  const left = head === "" || head === undefined ? [] : head.split(":");
-  const right = tail === undefined || tail === "" ? [] : tail.split(":");
+  const left = splitHextets(head ?? "");
+  const right = tail === undefined ? null : splitHextets(tail);
+  if (left === null || (tail !== undefined && right === null)) return null;
   if (tail === undefined) {
     if (left.length !== 8) return null;
     return left.map(normalizeHextet);
   }
-  const fill = 8 - left.length - right.length;
+  const rightParts = right ?? [];
+  const fill = 8 - left.length - rightParts.length;
   if (fill < 0) return null;
-  return [...left, ...Array.from({ length: fill }, () => "0"), ...right].map(normalizeHextet);
+  return [...left, ...Array.from({ length: fill }, () => "0"), ...rightParts].map(normalizeHextet);
+}
+
+/** A cauda pontuada de um IPv6 (`::ffff:203.0.113.1`) vale dois hextetos. */
+function splitHextets(part: string): string[] | null {
+  if (part === "") return [];
+  const raw = part.split(":");
+  const last = raw.at(-1);
+  if (last === undefined || !last.includes(".")) return raw;
+  const dotted = ipv4Hextets(last);
+  if (dotted === null) return null;
+  return [...raw.slice(0, -1), ...dotted];
+}
+
+function ipv4Hextets(value: string): [string, string] | null {
+  if (isIP(value) !== 4) return null;
+  const [a, b, c, d] = value.split(".").map(Number);
+  if (a === undefined || b === undefined || c === undefined || d === undefined) return null;
+  return [((a << 8) | b).toString(16), ((c << 8) | d).toString(16)];
+}
+
+/** `::ffff:a.b.c.d` e `::ffff:xxxx:xxxx` são o IPv4, não um /64 compartilhado. */
+function mappedIpv4(parts: readonly string[]): string | null {
+  if (parts.length !== 8) return null;
+  if (parts.slice(0, 5).some((part) => part !== "0")) return null;
+  if (parts[5] !== "ffff") return null;
+  const high = Number.parseInt(parts[6] ?? "", 16);
+  const low = Number.parseInt(parts[7] ?? "", 16);
+  if (!Number.isFinite(high) || !Number.isFinite(low)) return null;
+  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
 function normalizeHextet(part: string): string {

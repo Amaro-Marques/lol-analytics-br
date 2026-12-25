@@ -35,6 +35,22 @@ export async function rememberMissingProfile(
   }
 }
 
+const ACCOUNT_BY_RIOT_ID = "/riot/account/v1/accounts/by-riot-id/";
+
+/** 404 da ACCOUNT-V1 por Riot ID. Só este grava `profile-missing`. */
+export function isAccountByRiotIdNotFound(error: unknown): boolean {
+  return (
+    error instanceof RiotApiError &&
+    error.status === 404 &&
+    error.path.startsWith(ACCOUNT_BY_RIOT_ID)
+  );
+}
+
+/**
+ * Conta que a Riot não achou, ou o mesmo 404 lido do cache. Outro 404 (summoner, partida)
+ * não entra: a leitura do cache continua valendo.
+ */
 export function isAccountNotFound(error: unknown): boolean {
-  return error instanceof RiotApiError && error.status === 404;
+  if (!(error instanceof RiotApiError) || error.status !== 404) return false;
+  return error.path === "profile-missing" || error.path.startsWith(ACCOUNT_BY_RIOT_ID);
 }

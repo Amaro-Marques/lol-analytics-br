@@ -104,7 +104,7 @@ O botão **Atualizar**, na página de um jogador, busca de novo na Riot os dados
 - **Custo:** com o perfil ainda em cache, uma atualização faz 4 chamadas à Riot, mais uma por partida nova. As partidas que já estão no perfil não são buscadas de novo. Se o cache já venceu, busca tudo de novo: cerca de 24 chamadas.
 - **Cache:** o perfil atualizado fica no Redis por 10 minutos.
 - **Falha:** se a Riot falhar ou limitar, os dados que já estavam na tela continuam, com um aviso do motivo. Uma partida nova com falha passageira também cancela a atualização. Partida que a Riot não devolve (erro 404 ou resposta fora do formato) não cancela: a página mostra quantas partidas ficaram de fora.
-- **Teto por visitante:** fora do cache, cada visitante pode abrir 4 perfis, atualizar 5 vezes e consultar 6 partidas ao vivo a cada 2 minutos. Perfil já em cache abre mesmo com o teto estourado. Sem Redis, esse teto não vale. Detalhes na [decisão 040](docs/DECISIONS.md).
+- **Teto por visitante:** fora do cache, cada visitante pode abrir 4 perfis, atualizar 5 vezes e consultar 6 partidas ao vivo a cada 2 minutos. Perfil já em cache abre mesmo com o teto estourado. Links para perfil e partida ao vivo não pré-carregam: só o clique conta. Sem Redis, esse teto não vale. Detalhes na [decisão 040](docs/DECISIONS.md).
 
 Detalhes e motivos estão na [decisão 036](docs/DECISIONS.md).
 

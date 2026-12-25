@@ -466,6 +466,7 @@ function PlayerCardShell({
             {riotId ? (
               <Link
                 href={`/invocador/${context.region}/${encodeURIComponent(riotId.gameName)}/${encodeURIComponent(riotId.tagLine)}`}
+                prefetch={false}
                 className={`block truncate rounded-sm font-semibold text-parchment hover:text-gold-soft ${focusRing}`}
                 translate="no"
               >
@@ -742,7 +743,7 @@ function NotInGame({ profileHref }: { readonly profileHref: string }) {
       <p className="mt-1 text-sm text-mist">
         A consulta fica guardada por 30 segundos. Atualize a página depois que a partida começar.
       </p>
-      <Link href={profileHref} className={`mt-5 inline-block ${linkClass}`}>
+      <Link href={profileHref} prefetch={false} className={`mt-5 inline-block ${linkClass}`}>
         Ver perfil
       </Link>
     </section>

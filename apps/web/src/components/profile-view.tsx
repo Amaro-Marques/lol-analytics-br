@@ -107,6 +107,7 @@ export function ProfileView({
           {liveGameHref ? (
             <Link
               href={liveGameHref}
+              prefetch={false}
               className={`${primaryButtonClass} flex h-10 items-center gap-2 px-4 text-sm`}
             >
               <span aria-hidden="true" className="size-2 rounded-full bg-ink" />

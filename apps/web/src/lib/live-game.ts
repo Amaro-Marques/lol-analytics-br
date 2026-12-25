@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { RiotApiError } from "@lol/riot/errors";
+import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { CurrentGameInfoDto, MatchDto } from "@lol/riot/schemas";
 import type { RegionId } from "@lol/shared/regions";
 import { patchInUse, statsForPatch } from "./meta";
@@ -20,7 +20,7 @@ import {
   topChampionsFrom,
 } from "./profile";
 import {
-  isAccountNotFound,
+  isAccountByRiotIdNotFound,
   rejectIfProfileMissing,
   rememberMissingProfile,
 } from "./profile-missing";
@@ -226,7 +226,7 @@ export function toLiveGame(info: CurrentGameInfoDto): LiveGame {
   };
 }
 
-/** Riot ID para PUUID, com cache. Conta inexistente vira RiotApiError 404. */
+/** Prazo da conta e da partida ativa, o mesmo para a renderização atual. */
 const liveUserUntil = cache(() => Date.now() + SCREEN_DEADLINE_MS);
 const liveBulkUntil = cache(() => Date.now() + LIVE_BULK_DEADLINE_MS);
 
@@ -239,6 +239,7 @@ function liveGameCacheKey(region: RegionId, puuid: string): string {
   return `live-game:v2:${region}:${puuid}`;
 }
 
+/** Riot ID para PUUID, com cache. Conta inexistente vira RiotApiError 404. */
 export const resolveAccount = cache(
   async (region: RegionId, gameName: string, tagLine: string): Promise<ResolvedAccount> => {
     // A chave ignora maiúsculas, como a própria Riot. O valor guarda o nome oficial.
@@ -267,7 +268,9 @@ export const resolveAccount = cache(
           riotId: { gameName: account.gameName, tagLine: account.tagLine },
         };
       } catch (error) {
-        if (isAccountNotFound(error)) await rememberMissingProfile(region, id.gameName, id.tagLine);
+        if (isAccountByRiotIdNotFound(error)) {
+          await rememberMissingProfile(region, id.gameName, id.tagLine);
+        }
         throw error;
       }
     });
@@ -470,8 +473,8 @@ const getMatchOnce = cache((region: RegionId, matchId: string) =>
 
 /**
  * Partidas ranqueadas recentes do jogador na fila dada, com cache de dez minutos por jogador e
- * fila. Uma chamada lista os ids e uma busca cada partida. Partida que falha fica de fora. Se
- * todas falharem, o erro sobe e não entra no cache.
+ * fila. Uma chamada lista os ids e uma busca cada partida. 404 e resposta fora do formato ficam
+ * de fora. Falha passageira (429, ocupado, prazo, rede, 5xx) derruba as estatísticas e não grava.
  */
 export function loadRecentStats(
   region: RegionId,
@@ -498,23 +501,25 @@ export function loadRecentStats(
       );
 
       const matches: LiveMatchFacts[] = [];
-      let failed = 0;
       for (const result of settled) {
         if (result.status === "rejected") {
-          failed += 1;
+          if (!isPermanentMatchFailure(result.reason)) throw result.reason;
           continue;
         }
         const match = liveMatchFactsFrom(result.value, puuid);
         if (match !== null) matches.push(match);
-      }
-      if (failed > 0 && failed === matchIds.length) {
-        throw new Error("Nenhuma partida recente pôde ser carregada");
       }
 
       matches.sort((a, b) => b.playedAtMs - a.playedAtMs);
       return summarizeStats(matches);
     },
   );
+}
+
+/** Partida que a Riot não vai entregar numa nova tentativa: não existe ou veio fora do formato. */
+function isPermanentMatchFailure(error: unknown): boolean {
+  if (error instanceof RiotResponseError) return true;
+  return error instanceof RiotApiError && error.status === 404;
 }
 
 /**

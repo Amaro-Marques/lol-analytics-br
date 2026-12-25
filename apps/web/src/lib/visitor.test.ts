@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { normalizeVisitorIp, visitorId, visitorIpFromHeaders } from "./visitor";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { currentVisitor, normalizeVisitorIp, visitorId, visitorIpFromHeaders } from "./visitor";
+
+const headersState = vi.hoisted(() => ({ fail: false }));
+
+vi.mock("next/headers", () => ({
+  headers: async () => {
+    if (headersState.fail) throw new Error("headers unavailable");
+    return new Headers({ "x-e2e-visitor": "203.0.113.10" });
+  },
+}));
 
 function headers(values: Record<string, string>): (name: string) => string | null {
   return (name) => values[name] ?? null;
@@ -58,6 +67,37 @@ describe("normalizeVisitorIp", () => {
   it("recusa IP inválido", () => {
     expect(normalizeVisitorIp("not-an-ip")).toBeNull();
     expect(normalizeVisitorIp("999.1.1.1")).toBeNull();
+  });
+
+  it("trata IPv4 embutido como IPv4, na forma decimal e na hexadecimal", () => {
+    expect(normalizeVisitorIp("::ffff:203.0.113.1")).toBe("203.0.113.1");
+    expect(normalizeVisitorIp("::ffff:198.51.100.7")).toBe("198.51.100.7");
+    expect(normalizeVisitorIp("::ffff:cb00:7101")).toBe("203.0.113.1");
+    expect(normalizeVisitorIp("::ffff:c633:6407")).toBe("198.51.100.7");
+    expect(normalizeVisitorIp("::ffff:203.0.113.1")).not.toBe(
+      normalizeVisitorIp("::ffff:198.51.100.7"),
+    );
+  });
+});
+
+describe("currentVisitor", () => {
+  afterEach(() => {
+    headersState.fail = false;
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("avisa sem IP quando a leitura dos cabeçalhos falha", async () => {
+    vi.stubEnv("E2E", "1");
+    vi.stubEnv("RIOT_API_KEY", "RGAPI-test-key");
+    headersState.fail = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await expect(currentVisitor()).resolves.toBeNull();
+
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0]?.[0])).toContain("Falha ao ler o IP do visitante");
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
   });
 });
 

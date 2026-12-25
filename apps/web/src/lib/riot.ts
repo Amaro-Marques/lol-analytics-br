@@ -12,7 +12,6 @@ import { withDeadlineLimiter } from "./riot-deadline";
 import { LIVE_BULK_DEADLINE_MS, SCREEN_DEADLINE_MS } from "./visitor-limits";
 
 let limiter: RateLimiter | undefined;
-let client: RiotClient | undefined;
 let visitClient: RiotClient | undefined;
 let refreshClient: RiotClient | undefined;
 let liveClient: RiotClient | undefined;
@@ -47,12 +46,6 @@ function createSiteLimiter(apiKey: string): RateLimiter {
       },
     }),
   );
-}
-
-/** Cliente da Riot do web, criado na primeira chamada para o build não exigir o env. */
-export function getRiotClient(): RiotClient {
-  client ??= buildClient({});
-  return client;
 }
 
 /** Cliente da visita ao perfil: prazo na fila do limiter, com as repetições padrão. */

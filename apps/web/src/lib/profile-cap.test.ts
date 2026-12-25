@@ -46,9 +46,11 @@ const fetchMock = vi.fn(async (url: string): Promise<Response> => {
   if (path.includes("by-riot-id")) {
     const name = decodeURIComponent(path.split("/").at(-2) ?? "");
     if (name.toLowerCase() === "ninguem") return json({}, 404);
-    return json({ puuid: "me", gameName: name, tagLine: "BR1" });
+    const puuid = name.toLowerCase() === "semnivel" ? "sem-nivel" : "me";
+    return json({ puuid, gameName: name, tagLine: "BR1" });
   }
   if (path.includes("summoner")) {
+    if (path.includes("sem-nivel")) return json({}, 404);
     return json({ puuid: "me", profileIconId: 1, revisionDate: 1, summonerLevel: 100 });
   }
   if (path.includes("league")) return json([]);
@@ -100,6 +102,15 @@ describe("teto da visita ao perfil", () => {
     const afterFirst = riotCalls.n;
     await expect(loadProfile("br1", "Ninguem", "BR1")).rejects.toMatchObject({ status: 404 });
     expect(riotCalls.n).toBe(afterFirst);
+  });
+
+  it("404 da SUMMONER-V4 não grava conta inexistente", async () => {
+    const { loadProfile } = await import("./profile");
+    await expect(loadProfile("br1", "SemNivel", "BR1")).rejects.toMatchObject({ status: 404 });
+    expect([...store.keys()].some((key) => key.startsWith("profile-missing:"))).toBe(false);
+    const afterFirst = riotCalls.n;
+    await expect(loadProfile("br1", "SemNivel", "BR1")).rejects.toMatchObject({ status: 404 });
+    expect(riotCalls.n).toBeGreaterThan(afterFirst);
   });
 
   it("nome proibido não chama a Riot", async () => {

@@ -152,7 +152,15 @@ function route(pathname) {
   if (accountById) {
     const name = decodeURIComponent(accountById[1] ?? "").toLowerCase();
     const tag = decodeURIComponent(accountById[2] ?? "").toLowerCase();
-    if (name === "e2e" && tag === "br1") return { status: 200, body: player };
+    const member = roster.find(
+      (item) => item.gameName.toLowerCase() === name && item.tagLine.toLowerCase() === tag,
+    );
+    if (member) {
+      return {
+        status: 200,
+        body: { puuid: member.puuid, gameName: member.gameName, tagLine: member.tagLine },
+      };
+    }
     return { status: 404, body: { status: { message: "Not found", status_code: 404 } } };
   }
 

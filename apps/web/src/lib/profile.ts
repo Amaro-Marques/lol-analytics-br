@@ -5,7 +5,7 @@ import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { LeagueEntryDto, MatchDto } from "@lol/riot/schemas";
 import type { RegionId } from "@lol/shared/regions";
 import {
-  isAccountNotFound,
+  isAccountByRiotIdNotFound,
   rejectIfProfileMissing,
   rememberMissingProfile,
 } from "./profile-missing";
@@ -127,7 +127,7 @@ export function normalizeRiotId(gameName: string, tagLine: string): RiotIdParts 
 /** Valida nome e tag (3 a 16 caracteres para o nome, 3 a 5 letras ou números para a tag). */
 export function parseRiotId(gameName: string, tagLine: string): RiotIdParts | null {
   const name = gameName.replace(DIRECTION_MARKS, "").trim();
-  const tag = tagLine.trim();
+  const tag = tagLine.replace(DIRECTION_MARKS, "").trim();
   if (!GAME_NAME_PATTERN.test(name) || !TAG_LINE_PATTERN.test(tag)) return null;
   if (FORBIDDEN_NAME_CHARS.test(name) || !NAME_HAS_LETTER_OR_NUMBER.test(name)) return null;
   return { gameName: name, tagLine: tag };
@@ -322,7 +322,7 @@ async function visitProfile(region: RegionId, gameName: string, tagLine: string)
       fetchProfile(region, gameName, tagLine, { riot: getVisitRiotClient() }),
     );
   } catch (error) {
-    if (isAccountNotFound(error)) await rememberMissingProfile(region, gameName, tagLine);
+    if (isAccountByRiotIdNotFound(error)) await rememberMissingProfile(region, gameName, tagLine);
     throw error;
   }
 }

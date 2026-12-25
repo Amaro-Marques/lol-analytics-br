@@ -127,6 +127,7 @@ describe("parseRiotId", () => {
 
   it("remove marcas de direção e recusa nome proibido", () => {
     expect(parseRiotId("\u2066Nome\u2069", "BR1")).toEqual({ gameName: "Nome", tagLine: "BR1" });
+    expect(parseRiotId("Nome", "\u2066BR1\u2069")).toEqual({ gameName: "Nome", tagLine: "BR1" });
     expect(parseRiotId("No/me", "BR1")).toBeNull();
     expect(parseRiotId("Nome#x", "BR1")).toBeNull();
     expect(parseRiotId("...", "BR1")).toBeNull();
