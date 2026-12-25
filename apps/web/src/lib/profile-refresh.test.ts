@@ -20,6 +20,7 @@ vi.mock("ioredis", () => ({
       return redisState.status;
     }
     once() {}
+    on() {}
     off() {}
     async get(key: string) {
       return live(key)?.value ?? null;

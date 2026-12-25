@@ -142,6 +142,30 @@ describe("parseServerEnv", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("rejeita E2E=1 com VERCEL=1 e cita só os nomes", () => {
+    expect(() => parseServerEnv({ ...validEnv, E2E: "1", VERCEL: "1" })).toThrow(/E2E/);
+    expect(() => parseServerEnv({ ...validEnv, E2E: "1", VERCEL: "1" })).toThrow(/VERCEL/);
+    try {
+      parseServerEnv({ ...validEnv, E2E: "1", VERCEL: "1" });
+    } catch (error) {
+      expect(String(error)).not.toMatch(/RGAPI-test-key|localhost:5432/);
+    }
+  });
+
+  it("aceita E2E=1 sem VERCEL, inclusive em production", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(parseServerEnv({ ...validEnv, E2E: "1" }).E2E).toBe("1");
+    expect(
+      parseServerEnv({
+        ...validEnv,
+        NODE_ENV: "production",
+        E2E: "1",
+        RIOT_API_BASE_URL: "http://127.0.0.1:4010",
+      }).E2E,
+    ).toBe("1");
+    expect(warn).toHaveBeenCalled();
+  });
+
   it("rejeita localhost com ponto no fim e host que só imita o loopback", () => {
     for (const url of [
       "http://localhost.",

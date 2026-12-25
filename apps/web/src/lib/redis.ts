@@ -1,6 +1,7 @@
 import { Redis } from "ioredis";
 
 let client: Redis | undefined;
+let redisOutageLogged = false;
 
 /** Conexão Redis do web, criada na primeira chamada. Cache e limite da Riot. */
 function getRedis(): Redis {
@@ -12,6 +13,15 @@ function getRedis(): Redis {
       maxRetriesPerRequest: 1,
       connectTimeout: 2_000,
       enableOfflineQueue: false,
+    });
+    // Um aviso por queda. Sem URL nem senha: o objeto do erro pode trazer a conexão.
+    client.on("error", () => {
+      if (redisOutageLogged) return;
+      redisOutageLogged = true;
+      console.warn("Redis indisponível; a página segue sem cache");
+    });
+    client.on("ready", () => {
+      redisOutageLogged = false;
     });
   }
   return client;

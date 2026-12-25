@@ -7,7 +7,9 @@ interface FakeRedis {
   pttl: ReturnType<typeof vi.fn>;
   listeners: Map<string, Set<() => void>>;
   once: (event: string, handler: () => void) => void;
+  on: (event: string, handler: () => void) => void;
   off: (event: string, handler: () => void) => void;
+  emit: (event: string) => void;
 }
 
 const { instances } = vi.hoisted(() => ({ instances: [] as FakeRedis[] }));
@@ -25,6 +27,10 @@ vi.mock("ioredis", () => ({
     }
 
     once(event: string, handler: () => void) {
+      this.on(event, handler);
+    }
+
+    on(event: string, handler: () => void) {
       const handlers = this.listeners.get(event) ?? new Set();
       handlers.add(handler);
       this.listeners.set(event, handlers);
@@ -32,6 +38,10 @@ vi.mock("ioredis", () => ({
 
     off(event: string, handler: () => void) {
       this.listeners.get(event)?.delete(handler);
+    }
+
+    emit(event: string) {
+      for (const handler of [...(this.listeners.get(event) ?? [])]) handler();
     }
   },
 }));
@@ -52,7 +62,6 @@ describe("cached", () => {
     if (instances[0] === undefined) await cached("aquecimento", 1, async () => null);
     const client = redis();
     client.status = "ready";
-    client.listeners.clear();
     client.get.mockReset();
     client.set.mockReset();
     client.pttl.mockReset();
@@ -196,6 +205,26 @@ describe("cached", () => {
     client.status = "reconnecting";
     await expect(writeCache("k", 10, 1)).rejects.toBeInstanceOf(CacheUnavailableError);
     await expect(claimInterval("k", 10)).rejects.toBeInstanceOf(CacheUnavailableError);
+  });
+
+  it("várias falhas seguidas do Redis geram um aviso, e outra queda depois de voltar gera outro", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = redis();
+    warn.mockClear();
+
+    client.emit("error");
+    client.emit("error");
+    client.emit("error");
+    expect(
+      warn.mock.calls.filter((call) => String(call[0]).includes("Redis indisponível")),
+    ).toHaveLength(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/redis:\/\/|localhost:6379/);
+
+    client.emit("ready");
+    client.emit("error");
+    expect(
+      warn.mock.calls.filter((call) => String(call[0]).includes("Redis indisponível")),
+    ).toHaveLength(2);
   });
 
   it("sem REDIS_URL carrega direto", async () => {

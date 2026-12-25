@@ -16,6 +16,7 @@ import {
   scheduleSeeds,
   startIngestWorker,
 } from "./queue";
+import { refuseWorkerE2e } from "./refuse-e2e";
 import { startReporter } from "./reporter";
 
 const logger = pino({ name: "worker", level: "info" });
@@ -26,11 +27,12 @@ const REPORT_INTERVAL_MS = 60_000;
  * O limite da Riot fica no Redis, compartilhado com o site.
  */
 async function main(): Promise<void> {
+  refuseWorkerE2e();
   const env = parseServerEnv(process.env);
   const config = DEFAULT_INGEST_CONFIG;
 
   const metrics = createMetrics();
-  const { db, close: closeDb } = createDb(env.DATABASE_URL);
+  const { db, close: closeDb } = createDb(env.DATABASE_URL, config.concurrency);
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
   const riotLimit = createWorkerRiotLimiter({
     apiKey: env.RIOT_API_KEY,
