@@ -9,6 +9,7 @@
     "./tiers": "./src/tiers.ts",
     "./roles": "./src/roles.ts",
     "./stats": "./src/stats.ts",
+    "./patch": "./src/patch.ts",
     "./env": "./src/env.ts"
   },
   "scripts": {

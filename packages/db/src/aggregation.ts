@@ -375,3 +375,23 @@ export async function replaceChampionRoleStats(
     }
   });
 }
+
+export interface PatchSample {
+  readonly patch: string;
+  readonly role: string;
+  /** Linhas com `wilson_lower`, ou seja, campeões com amostra suficiente na posição. */
+  readonly ranked: number;
+}
+
+/** Amostra de cada (patch, posição) da região, para o site escolher o patch em uso. */
+export async function listPatchSamples(db: Database, region: string): Promise<PatchSample[]> {
+  return db
+    .select({
+      patch: championRoleStats.patch,
+      role: championRoleStats.role,
+      ranked: sql<number>`count(${championRoleStats.wilsonLower})::int`,
+    })
+    .from(championRoleStats)
+    .where(eq(championRoleStats.region, region))
+    .groupBy(championRoleStats.patch, championRoleStats.role);
+}

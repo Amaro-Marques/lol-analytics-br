@@ -23,7 +23,7 @@ vi.mock("./redis", () => ({
   cached: <T>(_key: string, _ttl: number, load: () => Promise<T>) => load(),
 }));
 vi.mock("./riot", () => ({ getRiotClient: () => riot }));
-vi.mock("./meta", () => ({ latestPatch: vi.fn(), statsForPatch: vi.fn() }));
+vi.mock("./meta", () => ({ patchInUse: vi.fn(), statsForPatch: vi.fn() }));
 
 function facts(overrides: Partial<LiveMatchFacts> = {}): LiveMatchFacts {
   return {
