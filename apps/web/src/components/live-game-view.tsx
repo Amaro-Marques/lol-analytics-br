@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { RiotBusyError } from "@lol/riot/errors";
 import type { RegionId } from "@lol/shared/regions";
 import {
   loadLatestChampionIndex,
@@ -32,6 +33,7 @@ import {
 import { averageRank, damageProfile, playerTags, type Ally } from "@/lib/live-insights";
 import { formatPercent } from "@/lib/meta-view";
 import type { RankedSummary, RiotIdParts } from "@/lib/profile";
+import { riotFailure } from "@/lib/riot-failure";
 import { GameClock } from "./game-clock";
 import { ResultsStrip, TagList } from "./player-tags";
 import { TEAM_STYLE, TIER_FILL, TIER_TEXT, TONE_CHIP } from "./status-style";
@@ -100,6 +102,10 @@ export async function LiveGameView({ region, puuid, profileHref }: LiveGameViewP
     game = await findLiveGame(region, puuid);
   } catch (error) {
     console.error("Falha ao buscar a partida ao vivo", { region, error });
+    if (error instanceof RiotBusyError) {
+      const failure = riotFailure(error);
+      return <LiveGameUnavailable title={failure.title} detail={failure.detail} />;
+    }
     return <LiveGameUnavailable />;
   }
   if (game === null) return <NotInGame profileHref={profileHref} />;
@@ -743,13 +749,19 @@ function NotInGame({ profileHref }: { readonly profileHref: string }) {
   );
 }
 
-function LiveGameUnavailable() {
+function LiveGameUnavailable({
+  title = "Partida indisponível",
+  detail = "A Riot não respondeu agora. Tente de novo em alguns minutos.",
+}: {
+  readonly title?: string;
+  readonly detail?: string;
+}) {
   return (
     <section aria-labelledby="partida-indisponivel" className={`${panelClass} p-6`}>
       <h2 id="partida-indisponivel" className={sectionTitleClass}>
-        Partida indisponível
+        {title}
       </h2>
-      <p className="mt-3 text-mist">A Riot não respondeu agora. Tente de novo em alguns minutos.</p>
+      <p className="mt-3 text-mist">{detail}</p>
     </section>
   );
 }

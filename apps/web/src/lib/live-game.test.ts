@@ -21,8 +21,14 @@ const riot = vi.hoisted(() => ({ getMatchIds: vi.fn(), getMatch: vi.fn() }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn }));
 vi.mock("./redis", () => ({
   cached: <T>(_key: string, _ttl: number, load: () => Promise<T>) => load(),
+  readCache: async () => undefined,
+  writeCache: async () => undefined,
 }));
-vi.mock("./riot", () => ({ getRiotClient: () => riot }));
+vi.mock("./riot", () => ({
+  getRiotClient: () => riot,
+  getLiveRiotClient: () => riot,
+  getLiveBulkRiotClient: () => riot,
+}));
 vi.mock("./meta", () => ({ patchInUse: vi.fn(), statsForPatch: vi.fn() }));
 
 function facts(overrides: Partial<LiveMatchFacts> = {}): LiveMatchFacts {

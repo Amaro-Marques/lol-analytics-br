@@ -8,14 +8,15 @@ import {
 } from "@lol/riot/redis-limiter";
 import { parseServerEnv } from "@lol/shared/env";
 import { evalLimiterScript } from "./redis";
-
-/** Com alguém olhando para o perfil ou para o botão, ninguém espera um bloqueio longo do limiter. */
-const SCREEN_LIMITER_WAIT_MS = 8_000;
+import { withDeadlineLimiter } from "./riot-deadline";
+import { LIVE_BULK_DEADLINE_MS, SCREEN_DEADLINE_MS } from "./visitor-limits";
 
 let limiter: RateLimiter | undefined;
 let client: RiotClient | undefined;
 let visitClient: RiotClient | undefined;
 let refreshClient: RiotClient | undefined;
+let liveClient: RiotClient | undefined;
+let liveBulkClient: RiotClient | undefined;
 
 /** Todos os clientes do processo dividem o mesmo limiter: a cota da chave é uma só. */
 function buildClient(
@@ -36,14 +37,16 @@ function createSiteLimiter(apiKey: string): RateLimiter {
   const store: LimiterStore = {
     run: (script, keys, args) => evalLimiterScript(script, keys, args),
   };
-  return new RedisRateLimiter({
-    store,
-    namespace: limiterNamespace(apiKey),
-    fallback: new LocalRateLimiter(Date.now, FALLBACK_WINDOW_FACTOR),
-    onOutage: () => {
-      console.warn("Redis do limite da Riot indisponível; o site usa o limite local conservador");
-    },
-  });
+  return withDeadlineLimiter(
+    new RedisRateLimiter({
+      store,
+      namespace: limiterNamespace(apiKey),
+      fallback: new LocalRateLimiter(Date.now, FALLBACK_WINDOW_FACTOR),
+      onOutage: () => {
+        console.warn("Redis do limite da Riot indisponível; o site usa o limite local conservador");
+      },
+    }),
+  );
 }
 
 /** Cliente da Riot do web, criado na primeira chamada para o build não exigir o env. */
@@ -54,12 +57,24 @@ export function getRiotClient(): RiotClient {
 
 /** Cliente da visita ao perfil: prazo na fila do limiter, com as repetições padrão. */
 export function getVisitRiotClient(): RiotClient {
-  visitClient ??= buildClient({ maxLimiterWaitMs: SCREEN_LIMITER_WAIT_MS });
+  visitClient ??= buildClient({ maxLimiterWaitMs: SCREEN_DEADLINE_MS });
   return visitClient;
 }
 
 /** Cliente da atualização de perfil: prazo na fila do limiter e uma repetição só. */
 export function getRefreshRiotClient(): RiotClient {
-  refreshClient ??= buildClient({ maxLimiterWaitMs: SCREEN_LIMITER_WAIT_MS, maxRetries: 1 });
+  refreshClient ??= buildClient({ maxLimiterWaitMs: SCREEN_DEADLINE_MS, maxRetries: 1 });
   return refreshClient;
+}
+
+/** Conta e partida ativa do ao vivo: prazo total de 8 s, prioridade `user` nas chamadas. */
+export function getLiveRiotClient(): RiotClient {
+  liveClient ??= buildClient({ maxLimiterWaitMs: SCREEN_DEADLINE_MS });
+  return liveClient;
+}
+
+/** Elos, maestria, ids e partidas dos 10 jogadores: prazo total de 30 s. */
+export function getLiveBulkRiotClient(): RiotClient {
+  liveBulkClient ??= buildClient({ maxLimiterWaitMs: LIVE_BULK_DEADLINE_MS });
+  return liveBulkClient;
 }

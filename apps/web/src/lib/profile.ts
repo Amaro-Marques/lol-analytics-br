@@ -4,8 +4,16 @@ import type { RiotClient } from "@lol/riot/client";
 import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { LeagueEntryDto, MatchDto } from "@lol/riot/schemas";
 import type { RegionId } from "@lol/shared/regions";
-import { cached } from "./redis";
+import {
+  isAccountNotFound,
+  rejectIfProfileMissing,
+  rememberMissingProfile,
+} from "./profile-missing";
+import { cached, readCache } from "./redis";
 import { getVisitRiotClient } from "./riot";
+import { withDeadline } from "./riot-deadline";
+import { countVisitor } from "./visitor-cap";
+import { SCREEN_DEADLINE_MS } from "./visitor-limits";
 
 /** Fila ranqueada solo/duo: id numérico (queueId) e tipo usado pela LEAGUE-V4. */
 export const RANKED_SOLO_QUEUE_ID = 420;
@@ -91,6 +99,10 @@ export interface Profile {
 
 const GAME_NAME_PATTERN = /^.{3,16}$/u;
 const TAG_LINE_PATTERN = /^[\p{L}\p{N}]{3,5}$/u;
+/** Marcas invisíveis de direção que podem vir junto ao copiar um Riot ID. */
+const DIRECTION_MARKS = /[\u2066-\u2069]/gu;
+const FORBIDDEN_NAME_CHARS = /[\p{Cc}\p{Cs}\p{Co}\p{Cn}#/\\<>{}|%?&"=;]/u;
+const NAME_HAS_LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 
 /**
  * Segmento de URL de um Riot ID ("A%20Pequena%20Raposa" vira "A Pequena Raposa"). Aplicar duas
@@ -114,9 +126,10 @@ export function normalizeRiotId(gameName: string, tagLine: string): RiotIdParts 
 
 /** Valida nome e tag (3 a 16 caracteres para o nome, 3 a 5 letras ou números para a tag). */
 export function parseRiotId(gameName: string, tagLine: string): RiotIdParts | null {
-  const name = gameName.trim();
+  const name = gameName.replace(DIRECTION_MARKS, "").trim();
   const tag = tagLine.trim();
   if (!GAME_NAME_PATTERN.test(name) || !TAG_LINE_PATTERN.test(tag)) return null;
+  if (FORBIDDEN_NAME_CHARS.test(name) || !NAME_HAS_LETTER_OR_NUMBER.test(name)) return null;
   return { gameName: name, tagLine: tag };
 }
 
@@ -303,8 +316,15 @@ export async function fetchProfile(
   };
 }
 
-function visitProfile(region: RegionId, gameName: string, tagLine: string): Promise<Profile> {
-  return fetchProfile(region, gameName, tagLine, { riot: getVisitRiotClient() });
+async function visitProfile(region: RegionId, gameName: string, tagLine: string): Promise<Profile> {
+  try {
+    return await withDeadline(SCREEN_DEADLINE_MS, () =>
+      fetchProfile(region, gameName, tagLine, { riot: getVisitRiotClient() }),
+    );
+  } catch (error) {
+    if (isAccountNotFound(error)) await rememberMissingProfile(region, gameName, tagLine);
+    throw error;
+  }
 }
 
 /**
@@ -326,10 +346,16 @@ export function profileCacheKey(region: RegionId, gameName: string, tagLine: str
  * visitante poder trocá-lo. Erros não entram no cache, então a próxima visita tenta de novo.
  */
 export const loadProfile = cache(
-  (region: RegionId, gameName: string, tagLine: string): Promise<Profile> => {
+  async (region: RegionId, gameName: string, tagLine: string): Promise<Profile> => {
     const id = normalizeRiotId(gameName, tagLine);
+    const key = profileCacheKey(region, gameName, tagLine);
+    const hit = await readCache<Profile>(key);
+    if (hit !== undefined) return hit;
+    await rejectIfProfileMissing(region, id.gameName, id.tagLine);
+    // Fora do `load` de `cached()`: a mesma promessa é dividida entre visitantes.
+    await countVisitor("profile");
     return cached(
-      profileCacheKey(region, gameName, tagLine),
+      key,
       PROFILE_CACHE_SECONDS,
       () => visitProfile(region, id.gameName, id.tagLine),
       () => fetchProfileWithoutRedis(region, id.gameName, id.tagLine),

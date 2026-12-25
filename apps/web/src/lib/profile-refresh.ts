@@ -10,9 +10,15 @@ import {
   profileCacheKey,
   type Profile,
 } from "./profile";
+import {
+  isAccountNotFound,
+  rejectIfProfileMissing,
+  rememberMissingProfile,
+} from "./profile-missing";
 import { CacheUnavailableError, claimInterval, readCache, writeCache } from "./redis";
 import { getRefreshRiotClient } from "./riot";
 import { riotFailure } from "./riot-failure";
+import { VisitorLimitError, countVisitor, visitorWaitMinutes } from "./visitor-cap";
 
 /** Intervalo mínimo entre duas atualizações do mesmo jogador, somando todos os visitantes. */
 export const PROFILE_REFRESH_SECONDS = 2 * 60;
@@ -46,6 +52,17 @@ export async function refreshProfile(
     return { status: "wait", newer: true, nextAtMs: current.fetchedAtMs + REFRESH_MS };
   }
 
+  try {
+    await rejectIfProfileMissing(region, id.gameName, id.tagLine);
+    // Depois de "atualizado há pouco" e antes da reserva: a recusa não gasta o intervalo do jogador.
+    await countVisitor("refresh");
+  } catch (error) {
+    if (error instanceof VisitorLimitError || isAccountNotFound(error)) {
+      return { status: "failed", error, nextAtMs: Date.now() };
+    }
+    throw error;
+  }
+
   const claim = await claimInterval(
     `profile-refresh:v1:${region}:${id.gameName}#${id.tagLine}`,
     PROFILE_REFRESH_SECONDS,
@@ -65,6 +82,7 @@ export async function refreshProfile(
     await writeCache(key, PROFILE_CACHE_SECONDS, profile);
     return { status: "updated", nextAtMs: profile.fetchedAtMs + REFRESH_MS };
   } catch (error) {
+    if (isAccountNotFound(error)) await rememberMissingProfile(region, id.gameName, id.tagLine);
     return { status: "failed", error, nextAtMs: reservedUntilMs };
   }
 }
@@ -96,6 +114,14 @@ export function refreshState(outcome: ProfileRefreshOutcome): ProfileRefreshStat
   }
 
   if (outcome.error instanceof CacheUnavailableError) return { ...REFRESH_UNAVAILABLE, nextAtMs };
+  if (outcome.error instanceof VisitorLimitError) {
+    const minutes = visitorWaitMinutes(outcome.error.retryAfterMs);
+    return {
+      status,
+      nextAtMs,
+      message: `Você atualizou muitos perfis em pouco tempo. Tente de novo em cerca de ${minutes} min.`,
+    };
+  }
   // Só o título: o detalhe de `riotFailure` sugere um prazo que não é o do botão.
   const { title } = riotFailure(outcome.error);
   return {
