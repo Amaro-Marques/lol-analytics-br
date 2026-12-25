@@ -21,6 +21,9 @@ const OBSERVE_RESEND_MS = 6 * 60 * 60 * 1_000;
 const WAIT_JITTER_MS = 50;
 const PRIORITY_ORDER: Record<Priority, number> = { user: 0, "user-bulk": 1, ingest: 2 };
 
+/** A janela dura 250 ms a mais que a da Riot para o atraso entre conceder e enviar não juntar o fim de uma leva com o começo da seguinte. */
+export const WINDOW_MARGIN_MS = 250;
+
 /**
  * Store atômico do limiter. `@lol/riot` não depende de ioredis: o site e o worker passam
  * a conexão. `run` rejeita se o Redis não responder a tempo.
@@ -37,6 +40,8 @@ export interface RedisRateLimiterOptions {
   readonly fallback?: RateLimiter;
   /** Só para testes. Ausente: vale o TIME do Redis. */
   readonly clock?: () => number;
+  /** Só para testes. Ausente: vale WINDOW_MARGIN_MS. */
+  readonly windowMarginMs?: number;
   /** Um aviso por queda, não por chamada. Sem URL nem segredo. */
   readonly onOutage?: (error: unknown) => void;
 }
@@ -69,6 +74,8 @@ local function nowMs()
   return tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 end
 
+local margin = tonumber(ARGV[#ARGV]) or 250
+
 local function defaultWindows()
   return { {20, 1}, {100, 120} }
 end
@@ -98,7 +105,7 @@ end
 local function longestMs(windows)
   local longest = 0
   for _, window in ipairs(windows) do
-    local span = (tonumber(window[2]) or 0) * 1000
+    local span = (tonumber(window[2]) or 0) * 1000 + margin
     if span > longest then longest = span end
   end
   return longest
@@ -124,7 +131,7 @@ local function nextSlot(hits, windows, share, blockedUntil, now)
     local moved = at
     for _, window in ipairs(windows) do
       local limit = classLimit(tonumber(window[1]) or 1, share)
-      local span = (tonumber(window[2]) or 1) * 1000
+      local span = (tonumber(window[2]) or 1) * 1000 + margin
       local recent = {}
       for _, stamp in ipairs(hits) do
         if stamp > at - span then recent[#recent + 1] = stamp end
@@ -279,6 +286,7 @@ export class RedisRateLimiter implements RateLimiter {
   private readonly namespace: string;
   private readonly fallback: RateLimiter | undefined;
   private readonly clock: (() => number) | undefined;
+  private readonly windowMarginMs: number;
   private readonly onOutage: ((error: unknown) => void) | undefined;
   private readonly waiters: Waiter[] = [];
   private readonly lastObserve = new Map<string, { fingerprint: string; at: number }>();
@@ -298,6 +306,7 @@ export class RedisRateLimiter implements RateLimiter {
     this.namespace = options.namespace;
     this.fallback = options.fallback;
     this.clock = options.clock;
+    this.windowMarginMs = options.windowMarginMs ?? WINDOW_MARGIN_MS;
     this.onOutage = options.onOutage;
   }
 
@@ -421,7 +430,7 @@ export class RedisRateLimiter implements RateLimiter {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
-        this.store.run(LIMITER_SCRIPT, [key], args),
+        this.store.run(LIMITER_SCRIPT, [key], [...args, String(this.windowMarginMs)]),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error("Redis do limite não respondeu a tempo")),

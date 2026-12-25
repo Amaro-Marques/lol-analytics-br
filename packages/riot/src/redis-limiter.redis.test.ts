@@ -99,6 +99,7 @@ describe("contrato RateLimiter no RedisRateLimiter", () => {
         store: storeOf(connect()),
         namespace: namespace(),
         clock: () => Date.now(),
+        windowMarginMs: 0,
       }),
     advance: async (ms) => {
       // Deixa a ida ao Redis terminar antes de andar o relógio: o prazo de 500 ms
@@ -230,6 +231,130 @@ describe("RedisRateLimiter compartilhado", () => {
     await limiter.observeAppLimit("p:br1", windows);
     expect(calls).toBe(1);
     await dropNamespace(redis, ns);
+  });
+
+  it("duas conexões com atraso de envio não passam de 20 chegadas em 1 s", async () => {
+    const ns = namespace();
+    const a = new RedisRateLimiter({ store: storeOf(connect()), namespace: ns });
+    const b = new RedisRateLimiter({ store: storeOf(connect()), namespace: ns });
+    const windows = [{ limit: 20, seconds: 1 }];
+    await a.observeAppLimit("p:br1", windows);
+    await b.observeAppLimit("p:br1", windows);
+    await a.observeMethodLimit("p:br1", SUMMONER, windows);
+    await b.observeMethodLimit("p:br1", SUMMONER, windows);
+
+    const arrivals: number[] = [];
+    const send = async (limiter: RedisRateLimiter) => {
+      await limiter.acquire({ region: "br1", method: SUMMONER, priority: "user" });
+      await sleepWall(Math.floor(Math.random() * 201));
+      arrivals.push(Date.now());
+    };
+
+    await Promise.all(Array.from({ length: 50 }, (_, index) => send(index % 2 === 0 ? a : b)));
+
+    arrivals.sort((left, right) => left - right);
+    let peak = 0;
+    for (const at of arrivals) {
+      const inWindow = arrivals.filter((stamp) => stamp > at - 1_000 && stamp <= at).length;
+      if (inWindow > peak) peak = inWindow;
+    }
+    expect(peak).toBeLessThanOrEqual(20);
+    await dropNamespace(connect(), ns);
+  });
+});
+
+describe("RedisRateLimiter margem padrão da janela", () => {
+  beforeEach(() => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("20 concedidas em t=0, a 21ª não sai em t=1000 e sai em t=1250", async () => {
+    const ns = namespace();
+    const redis = connect();
+    const limiter = new RedisRateLimiter({
+      store: storeOf(redis),
+      namespace: ns,
+      clock: () => Date.now(),
+    });
+    const windows = [{ limit: 20, seconds: 1 }];
+    await limiter.observeAppLimit("p:br1", windows);
+    await limiter.observeMethodLimit("p:br1", SUMMONER, windows);
+
+    const raw = await redis.get(`riot-limit:v1:${ns}:p:br1`);
+    expect(raw).toContain("[20,1]");
+    expect(raw).not.toContain("1250");
+
+    for (let i = 0; i < 20; i += 1) {
+      await limiter.acquire({ region: "br1", method: SUMMONER, priority: "user" });
+    }
+
+    let granted = false;
+    const pending = limiter
+      .acquire({ region: "br1", method: SUMMONER, priority: "user" })
+      .then(() => {
+        granted = true;
+      });
+    await sleepWall(150);
+    expect(granted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await sleepWall(150);
+    expect(granted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(249);
+    await sleepWall(150);
+    expect(granted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await sleepWall(150);
+    await pending;
+    expect(granted).toBe(true);
+    await dropNamespace(redis, ns);
+  });
+
+  it("100 em 120 s, a próxima só em 120250", async () => {
+    const ns = namespace();
+    const limiter = new RedisRateLimiter({
+      store: storeOf(connect()),
+      namespace: ns,
+      clock: () => Date.now(),
+    });
+    const windows = [{ limit: 100, seconds: 120 }];
+    await limiter.observeAppLimit("p:br1", windows);
+    await limiter.observeMethodLimit("p:br1", SUMMONER, windows);
+
+    for (let i = 0; i < 100; i += 1) {
+      await limiter.acquire({ region: "br1", method: SUMMONER, priority: "user" });
+    }
+
+    let granted = false;
+    const pending = limiter
+      .acquire({ region: "br1", method: SUMMONER, priority: "user" })
+      .then(() => {
+        granted = true;
+      });
+    await sleepWall(150);
+    expect(granted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    await sleepWall(150);
+    expect(granted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(249);
+    await sleepWall(150);
+    expect(granted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await sleepWall(150);
+    await pending;
+    expect(granted).toBe(true);
+    await dropNamespace(connect(), ns);
   });
 });
 
