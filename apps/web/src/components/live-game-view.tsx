@@ -10,7 +10,7 @@ import {
   type ChampionInfo,
   type IconInfo,
 } from "@/lib/ddragon";
-import { POSITION_LABELS, eloLabel, formatCompact, formatDecimal } from "@/lib/labels";
+import { POSITION_LABELS, eloLabel } from "@/lib/labels";
 import {
   findLiveGame,
   isLiveStatsEnabled,
@@ -26,8 +26,6 @@ import {
   type LiveParticipant,
   type LiveSlot,
   type LiveTeam,
-  type MasteryEntry,
-  type PlayerStats,
   type RankKind,
 } from "@/lib/live-game";
 import { averageRank, damageProfile, playerTags, type Ally } from "@/lib/live-insights";
@@ -35,7 +33,8 @@ import { formatPercent } from "@/lib/meta-view";
 import type { RankedSummary, RiotIdParts } from "@/lib/profile";
 import { riotFailure } from "@/lib/riot-failure";
 import { GameClock } from "./game-clock";
-import { ResultsStrip, TagList } from "./player-tags";
+import { TagList } from "./player-tags";
+import { bothInsightsUnavailable, CombinedInsightsUnavailable, RecentLine } from "./recent-line";
 import { TEAM_STYLE, TIER_FILL, TIER_TEXT, TONE_CHIP } from "./status-style";
 import { focusRing, linkClass, panelClass, sectionTitleClass } from "./ui";
 import { WinRateBar } from "./win-rate-bar";
@@ -628,8 +627,10 @@ async function PlayerInsights({
   }
   const stats = statsResult.status === "fulfilled" ? statsResult.value : null;
   const masteries = masteriesResult.status === "fulfilled" ? masteriesResult.value : null;
-  if (stats === null && masteries === null) {
-    return <p className="mt-2.5 text-xs text-mist">Estatísticas indisponíveis agora.</p>;
+  const statsUnavailable = statsResult.status === "rejected";
+  const masteryUnavailable = masteriesResult.status === "rejected";
+  if (bothInsightsUnavailable(statsUnavailable, masteryUnavailable)) {
+    return <CombinedInsightsUnavailable />;
   }
 
   const { champions } = context.data;
@@ -649,48 +650,13 @@ async function PlayerInsights({
   return (
     <>
       {tags.length > 0 ? <TagList tags={tags} /> : null}
-      <RecentLine stats={stats} mastery={mastery} />
+      <RecentLine
+        stats={stats}
+        mastery={mastery}
+        statsUnavailable={statsUnavailable}
+        masteryUnavailable={masteryUnavailable}
+      />
     </>
-  );
-}
-
-function RecentLine({
-  stats,
-  mastery,
-}: {
-  readonly stats: PlayerStats | null;
-  readonly mastery: MasteryEntry | null;
-}) {
-  const items: ReactNode[] = [];
-  if (stats !== null && stats.games > 0) {
-    items.push(<ResultsStrip key="results" results={stats.results} />);
-    if (stats.average) {
-      items.push(
-        <span key="kda">
-          KDA {formatDecimal(stats.average.kills)}/{formatDecimal(stats.average.deaths)}/
-          {formatDecimal(stats.average.assists)}
-        </span>,
-      );
-    }
-    if (stats.csPerMinute !== null) {
-      items.push(<span key="cs">{formatDecimal(stats.csPerMinute)} farm/min</span>);
-    }
-  } else if (stats !== null) {
-    items.push(<span key="none">Sem ranqueadas recentes nesta fila</span>);
-  }
-  if (mastery !== null) {
-    items.push(
-      <span key="mastery">
-        Maestria {mastery.level} ({formatCompact(mastery.points)} pts)
-      </span>,
-    );
-  }
-  if (items.length === 0) return null;
-
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mist tabular-nums">
-      {items}
-    </div>
   );
 }
 
