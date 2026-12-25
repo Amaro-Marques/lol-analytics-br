@@ -30,11 +30,14 @@ export class RequestScheduler implements RateLimiter {
   private readonly methodBuckets = new Map<string, RateBucket>();
   private readonly waiters: Waiter[] = [];
   private readonly now: () => number;
+  /** Fração das janelas. 1 é o limite cheio; o fallback do site usa 0,3. */
+  private readonly windowFactor: number;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private seq = 0;
 
-  constructor(now: () => number = Date.now) {
+  constructor(now: () => number = Date.now, windowFactor = 1) {
     this.now = now;
+    this.windowFactor = windowFactor;
   }
 
   /** Resolve quando a chamada já foi contabilizada nos buckets e pode ser enviada. */
@@ -55,12 +58,12 @@ export class RequestScheduler implements RateLimiter {
   }
 
   observeAppLimit(scope: string, windows: readonly RateWindow[]): void {
-    this.appBucket(scope).setWindows(windows);
+    this.appBucket(scope).setWindows(this.scaleWindows(windows));
     this.pump();
   }
 
   observeMethodLimit(scope: string, method: string, windows: readonly RateWindow[]): void {
-    this.methodBucket(scope, method).setWindows(windows);
+    this.methodBucket(scope, method).setWindows(this.scaleWindows(windows));
     this.pump();
   }
 
@@ -130,7 +133,7 @@ export class RequestScheduler implements RateLimiter {
   private appBucket(scope: string): RateBucket {
     let bucket = this.appBuckets.get(scope);
     if (bucket === undefined) {
-      bucket = new RateBucket(DEFAULT_WINDOWS);
+      bucket = new RateBucket(this.scaleWindows(DEFAULT_WINDOWS));
       this.appBuckets.set(scope, bucket);
     }
     return bucket;
@@ -140,10 +143,19 @@ export class RequestScheduler implements RateLimiter {
     const key = `${scope}|${method}`;
     let bucket = this.methodBuckets.get(key);
     if (bucket === undefined) {
-      bucket = new RateBucket(DEFAULT_WINDOWS);
+      bucket = new RateBucket(this.scaleWindows(DEFAULT_WINDOWS));
       this.methodBuckets.set(key, bucket);
     }
     return bucket;
+  }
+
+  /** O fator vale para as janelas padrão e para as que a Riot informar. */
+  private scaleWindows(windows: readonly RateWindow[]): RateWindow[] {
+    if (this.windowFactor === 1) return [...windows];
+    return windows.map((window) => ({
+      limit: Math.max(1, Math.floor(window.limit * this.windowFactor)),
+      seconds: window.seconds,
+    }));
   }
 }
 

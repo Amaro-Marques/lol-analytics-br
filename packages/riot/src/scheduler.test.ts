@@ -10,6 +10,23 @@ describe("RequestScheduler", () => {
     vi.useRealTimers();
   });
 
+  it("com fator 0,3 usa 6 por segundo e 30 por 2 min", async () => {
+    const scheduler = new RequestScheduler(Date.now, 0.3);
+    const granted: number[] = [];
+    const pending = Array.from({ length: 8 }, (_, index) =>
+      scheduler
+        .acquire({ region: "br1", method: "summoner-v4/by-puuid", priority: "user" })
+        .then(() => granted.push(index)),
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(granted).toHaveLength(6);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await Promise.all(pending);
+    expect(granted).toHaveLength(8);
+  });
+
   it("concede chamadas de usuário antes de ingestão que chegou antes", async () => {
     const scheduler = new RequestScheduler();
     // match-v5/ids usa o host regional: o bucket de app é o cluster, não a plataforma.
