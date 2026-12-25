@@ -10,6 +10,7 @@ import { parseServerEnv } from "@lol/shared/env";
 import pino from "pino";
 
 import { skillOrdersFrom } from "./ingestion/map-match";
+import { createWorkerRiotLimiter } from "./riot-limiter";
 
 const logger = pino({ name: "backfill-skill-orders", level: "info" });
 /** Pedidos em voo ao mesmo tempo. O limite da Riot é controlado pelo cliente. */
@@ -19,14 +20,21 @@ const PROGRESS_EVERY = 100;
 /**
  * Busca a timeline das partidas já gravadas sem ordem de habilidades e preenche a ordem de cada
  * participante. Idempotente: rodar de novo só pega o que faltou. Usa a mesma chave da Riot do
- * worker, então não deve rodar junto com ele, para os dois não dividirem o limite sem saber.
+ * worker e o mesmo limite no Redis: os dois podem rodar juntos, só fica mais lento.
+ * Se o comando for interrompido, ou se uma agregação estiver rodando quando ele terminar, rode
+ * o backfill de novo: o marco pode ficar em dia com builds velhas.
  *
  * Uso: pnpm --filter @lol/worker backfill:skill-orders
  */
 async function main(): Promise<void> {
   const env = parseServerEnv(process.env);
   const { db, close } = createDb(env.DATABASE_URL, CONCURRENCY);
-  const riot = createRiotClient({ apiKey: env.RIOT_API_KEY });
+  const riotLimit = createWorkerRiotLimiter({
+    apiKey: env.RIOT_API_KEY,
+    redisUrl: env.RIOT_LIMIT_REDIS_URL ?? env.REDIS_URL,
+    logger,
+  });
+  const riot = createRiotClient({ apiKey: env.RIOT_API_KEY, limiter: riotLimit.limiter });
 
   try {
     for (const region of env.INGEST_REGIONS) {
@@ -67,7 +75,11 @@ async function main(): Promise<void> {
       logger.info({ region, total: matchIds.length, ...counts }, "Backfill concluído");
     }
   } finally {
-    await close();
+    try {
+      await riotLimit.close();
+    } finally {
+      await close();
+    }
   }
 }
 

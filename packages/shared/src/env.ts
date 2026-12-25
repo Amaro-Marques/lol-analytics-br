@@ -40,6 +40,14 @@ export const serverEnvSchema = z
       .min(1, "RIOT_API_KEY é obrigatória"),
     DATABASE_URL: z.url({ error: "DATABASE_URL precisa ser uma URL válida" }),
     REDIS_URL: z.url({ error: "REDIS_URL precisa ser uma URL válida" }),
+    /**
+     * Redis do limite da Riot no worker. Ausente: usa REDIS_URL. O site não lê esta variável:
+     * o limite do site vai no mesmo REDIS_URL do cache.
+     */
+    RIOT_LIMIT_REDIS_URL: z.preprocess(
+      trimToUndefined,
+      z.url({ error: "RIOT_LIMIT_REDIS_URL precisa ser uma URL válida" }).optional(),
+    ),
     INGEST_REGIONS: regionListSchema,
     INGEST_MIN_TIER: z
       .enum(TIERS, { error: "INGEST_MIN_TIER precisa ser um elo de IRON a CHALLENGER" })
