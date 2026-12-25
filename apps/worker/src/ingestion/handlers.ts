@@ -5,11 +5,14 @@ import type { RegionId } from "@lol/shared/regions";
 import { APEX_TIERS, TIERS, type Tier } from "@lol/shared/tiers";
 import {
   type Database,
+  AGGREGATE_KIND,
   findExistingMatchIds,
+  getIngestionCursor,
   getLastFetchedAt,
   listParticipantPuuids,
   markFetched,
   MATCH_IDS_KIND,
+  PURGED_AGGREGATE_CURSOR,
   type PlayerInsert,
   type RankInsert,
   saveMatch,
@@ -283,6 +286,16 @@ export async function handleMatch(
 
   const mapped = mapMatch(dto, input.region);
   if (!mapped.ok) return { status: "skipped", reason: mapped.reason };
+
+  const patchMark = await getIngestionCursor(
+    deps.db,
+    input.region,
+    AGGREGATE_KIND,
+    mapped.value.match.patch,
+  );
+  if (patchMark === PURGED_AGGREGATE_CURSOR) {
+    return { status: "skipped", reason: "purged-patch" };
+  }
 
   // A timeline só é pedida para partidas que serão gravadas: custa uma chamada a mais por partida.
   const skillOrders = await fetchSkillOrders(deps, input);

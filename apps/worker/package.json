@@ -8,6 +8,7 @@
     "dev": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
     "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
     "backfill:skill-orders": "node --env-file-if-exists=../../.env --import tsx src/backfill-skill-orders.ts",
+    "purge:matches": "node --env-file-if-exists=../../.env --import tsx src/purge-matches.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

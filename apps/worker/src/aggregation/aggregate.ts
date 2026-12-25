@@ -10,7 +10,8 @@ import {
 import {
   AGGREGATE_KIND,
   getIngestionCursor,
-  setIngestionCursor,
+  PURGED_AGGREGATE_CURSOR,
+  setAggregateCursorIfNotPurged,
   type Database,
 } from "@lol/db/ingestion";
 import pino from "pino";
@@ -77,8 +78,13 @@ export async function aggregateRegion(
 
   for (const fingerprint of fingerprints) {
     const { patch } = fingerprint;
-    const mark = aggregationMark(minSampleGames, fingerprint);
     const stored = await getIngestionCursor(db, region, AGGREGATE_KIND, patch);
+    // Patch limpo fica de fora mesmo que voltem partidas ou que a versão da agregação mude.
+    if (stored === PURGED_AGGREGATE_CURSOR) {
+      skipped.push(patch);
+      continue;
+    }
+    const mark = aggregationMark(minSampleGames, fingerprint);
     if (stored === mark) {
       skipped.push(patch);
       continue;
@@ -101,7 +107,7 @@ export async function aggregateRegion(
       buildOptions = options.length;
       // Grava a impressão lida antes de contar, não uma leitura nova: partida que entrou no
       // meio fica de fora do marco e a próxima rodada recalcula.
-      await setIngestionCursor(db, region, AGGREGATE_KIND, patch, mark);
+      await setAggregateCursorIfNotPurged(db, region, patch, mark);
     }
 
     results.push({ patch, rows: rows.length, buildOptions });

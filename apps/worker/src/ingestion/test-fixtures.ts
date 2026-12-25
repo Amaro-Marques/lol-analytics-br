@@ -10,6 +10,7 @@ interface MatchOverrides {
   readonly queueId?: number;
   readonly winnerTeamId?: 100 | 200;
   readonly teamPosition?: string;
+  readonly gameVersion?: string;
 }
 
 /** Partida de exemplo com dois participantes, já validada pelo schema da Riot. */
@@ -38,7 +39,7 @@ export function buildMatch(overrides: MatchOverrides = {}): MatchDto {
       gameId: 3000000001,
       gameMode: "CLASSIC",
       gameType: "MATCHED_GAME",
-      gameVersion: "16.23.841.8428",
+      gameVersion: overrides.gameVersion ?? "16.23.841.8428",
       mapId: 11,
       platformId: "BR1",
       queueId: overrides.queueId ?? 420,

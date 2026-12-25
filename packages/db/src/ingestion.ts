@@ -2,7 +2,7 @@
  * Consultas da ingestão. Todas são idempotentes: rodar de novo o mesmo trabalho não duplica
  * partidas, participantes, jogadores nem ranks.
  */
-import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, max, min, ne, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type * as schema from "./schema";
 import { ingestionState, matchParticipants, matches, playerRanks, players } from "./schema";
@@ -256,6 +256,57 @@ export async function setIngestionCursor(
 }
 
 /**
+ * Grava o marco da agregação, sem substituir `purged`. A condição vai no próprio upsert:
+ * ler e depois gravar deixaria a limpeza perder a corrida.
+ */
+export async function setAggregateCursorIfNotPurged(
+  db: Database,
+  region: string,
+  patch: string,
+  cursor: string,
+): Promise<void> {
+  await db
+    .insert(ingestionState)
+    .values({
+      region,
+      kind: AGGREGATE_KIND,
+      scope: patch,
+      cursor,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [ingestionState.region, ingestionState.kind, ingestionState.scope],
+      set: { cursor, updatedAt: new Date() },
+      setWhere: sql`${ingestionState.cursor} is distinct from ${PURGED_AGGREGATE_CURSOR}`,
+    });
+}
+
+/**
+ * Trava a linha do marco de agregação. Só vale dentro de uma transação: a limpeza confere
+ * a impressão digital e grava `purged` enquanto segura essa trava.
+ */
+export async function lockAggregateCursor(
+  db: Database,
+  region: string,
+  patch: string,
+): Promise<string | null> {
+  const rows = await db
+    .select({ cursor: ingestionState.cursor })
+    .from(ingestionState)
+    .where(
+      and(
+        eq(ingestionState.region, region),
+        eq(ingestionState.kind, AGGREGATE_KIND),
+        eq(ingestionState.scope, patch),
+      ),
+    )
+    .for("update")
+    .limit(1);
+  const cursor = rows[0]?.cursor;
+  return cursor === undefined || cursor === null || cursor === "" ? null : cursor;
+}
+
+/**
  * Zera o marco de agregação de cada patch da região, para a próxima rodada recalcular. Não mexe
  * em marco `purged`: a limpeza de partidas (H4b) ainda pode estar no meio.
  */
@@ -270,4 +321,87 @@ export async function clearAggregateCursors(db: Database, region: string): Promi
         or(isNull(ingestionState.cursor), ne(ingestionState.cursor, PURGED_AGGREGATE_CURSOR)),
       ),
     );
+}
+
+/** Resumo das partidas brutas de um patch, para a simulação da limpeza. */
+export interface PatchMatchSummary {
+  readonly patch: string;
+  readonly matches: number;
+  readonly participants: number;
+  readonly firstStartedAt: Date | null;
+  readonly lastStartedAt: Date | null;
+}
+
+/** Patches com partidas gravadas na região, com contagem, participantes e intervalo de datas. */
+export async function listPatchMatchSummaries(
+  db: Database,
+  region: string,
+): Promise<PatchMatchSummary[]> {
+  const rows = await db
+    .select({
+      patch: matches.patch,
+      matches: sql<number>`count(*)::int`,
+      firstStartedAt: min(matches.startedAt),
+      lastStartedAt: max(matches.startedAt),
+    })
+    .from(matches)
+    .where(eq(matches.region, region))
+    .groupBy(matches.patch);
+
+  const participantRows = await db
+    .select({
+      patch: matchParticipants.patch,
+      participants: sql<number>`count(*)::int`,
+    })
+    .from(matchParticipants)
+    .where(eq(matchParticipants.region, region))
+    .groupBy(matchParticipants.patch);
+  const participantsByPatch = new Map(
+    participantRows.map((row) => [row.patch, row.participants] as const),
+  );
+
+  return rows.map((row) => ({
+    patch: row.patch,
+    matches: row.matches,
+    participants: participantsByPatch.get(row.patch) ?? 0,
+    firstStartedAt: row.firstStartedAt,
+    lastStartedAt: row.lastStartedAt,
+  }));
+}
+
+/** Próximo lote de ids de partida de um patch, em ordem estável. */
+export async function listMatchIdsForPatch(
+  db: Database,
+  region: string,
+  patch: string,
+  limit: number,
+): Promise<string[]> {
+  const rows = await db
+    .select({ matchId: matches.matchId })
+    .from(matches)
+    .where(and(eq(matches.region, region), eq(matches.patch, patch)))
+    .orderBy(asc(matches.matchId))
+    .limit(limit);
+  return rows.map((row) => row.matchId);
+}
+
+/** Roda o trabalho numa transação só de leitura. A simulação da limpeza usa isto. */
+export async function withReadOnly<T>(db: Database, fn: (tx: Database) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION READ ONLY`);
+    return fn(tx);
+  });
+}
+
+/** Apaga as partidas pedidas. Os participantes saem pela FK em cascata. */
+export async function deleteMatchesByIds(
+  db: Database,
+  matchIds: readonly string[],
+): Promise<number> {
+  if (matchIds.length === 0) return 0;
+  const deleted = await db
+    .delete(matches)
+    .where(inArray(matches.matchId, [...matchIds]))
+    .returning({ matchId: matches.matchId });
+  return deleted.length;
 }
