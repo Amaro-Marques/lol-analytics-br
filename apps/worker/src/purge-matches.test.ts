@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { formatPurgeDate, purgePatchReport, type PatchPurgePlan } from "./purge-matches";
+import {
+  formatPurgeDate,
+  parsePurgeArgs,
+  purgePatchReport,
+  type PatchPurgePlan,
+} from "./purge-matches";
 
 const sample: PatchPurgePlan = {
   region: "br1",
@@ -33,5 +38,18 @@ describe("relatório da limpeza", () => {
       markCurrent: true,
       reason: null,
     });
+  });
+});
+
+describe("argumentos da limpeza", () => {
+  it("recusa --expect-matches vazio ou só com espaço", () => {
+    expect(parsePurgeArgs(["--apply", "--expect-matches="]).expectMatches).toBeUndefined();
+    expect(parsePurgeArgs(["--apply", "--expect-matches= "]).expectMatches).toBeUndefined();
+    expect(parsePurgeArgs(["--apply", "--expect-matches=abc"]).expectMatches).toBeUndefined();
+  });
+
+  it("aceita só dígitos em --expect-matches", () => {
+    expect(parsePurgeArgs(["--apply", "--expect-matches=0"]).expectMatches).toBe(0);
+    expect(parsePurgeArgs(["--apply", "--expect-matches=480"]).expectMatches).toBe(480);
   });
 });

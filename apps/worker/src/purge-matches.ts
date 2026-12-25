@@ -55,12 +55,21 @@ export interface PurgeSkip {
   readonly reason: string;
 }
 
+export interface PurgeNotCleaned {
+  readonly region: string;
+  readonly patch: string;
+  readonly matches: number;
+  readonly reason: string;
+}
+
 export interface PurgeApplyResult {
   readonly plan: PurgePlan;
   /** Partidas de fato apagadas nesta rodada. */
   readonly deletedMatches: number;
   /** Patches que o plano ia limpar e que ficaram, com o motivo. */
   readonly skipped: readonly PurgeSkip[];
+  /** Patches que o plano já deixou de fora ("não limpa"), com o motivo. */
+  readonly notCleaned: readonly PurgeNotCleaned[];
 }
 
 export interface PurgeHooks {
@@ -210,9 +219,19 @@ export async function applyPurge(
 
   let deletedMatches = 0;
   const skipped: PurgeSkip[] = [];
+  const notCleaned: PurgeNotCleaned[] = [];
 
   for (const item of plan.patches) {
-    if (item.keep || !item.markCurrent) continue;
+    if (item.keep) continue;
+    if (!item.markCurrent) {
+      notCleaned.push({
+        region: item.region,
+        patch: item.patch,
+        matches: item.matches,
+        reason: item.reason ?? "marco de agregação vencido ou ausente",
+      });
+      continue;
+    }
     const claimed = await claimPatchForPurge(db, item.region, item.patch, minSampleGames);
     if (!claimed.ok) {
       skipped.push({ region: item.region, patch: item.patch, reason: claimed.reason });
@@ -227,20 +246,31 @@ export async function applyPurge(
     }
   }
 
-  return { plan, deletedMatches, skipped };
+  return { plan, deletedMatches, skipped, notCleaned };
 }
 
-function parseArgs(argv: readonly string[]): { apply: boolean; expectMatches: number | undefined } {
+/** Só dígitos. Vazio, espaço ou texto não viram total. */
+export function parseExpectMatches(raw: string): number | undefined {
+  if (!/^\d+$/.test(raw)) return undefined;
+  return Number(raw);
+}
+
+export function parsePurgeArgs(argv: readonly string[]): {
+  apply: boolean;
+  expectMatches: number | undefined;
+} {
   const apply = argv.includes("--apply");
   const expectArg = argv.find((arg) => arg.startsWith("--expect-matches="));
   const expectMatches =
-    expectArg === undefined ? undefined : Number(expectArg.slice("--expect-matches=".length));
+    expectArg === undefined
+      ? undefined
+      : parseExpectMatches(expectArg.slice("--expect-matches=".length));
   return { apply, expectMatches };
 }
 
 async function main(): Promise<void> {
   const env = parseServerEnv(process.env);
-  const { apply, expectMatches } = parseArgs(process.argv.slice(2));
+  const { apply, expectMatches } = parsePurgeArgs(process.argv.slice(2));
   const { db, close } = createDb(env.DATABASE_URL);
   logger.info({ host: databaseHost(env.DATABASE_URL) }, "Banco da limpeza");
 
@@ -268,11 +298,18 @@ async function main(): Promise<void> {
       DEFAULT_INGEST_CONFIG.minSampleGames,
       expectMatches,
     );
+    for (const item of result.notCleaned) {
+      logger.info(item, "Patch não limpo");
+    }
     for (const item of result.skipped) {
       logger.info(item, "Patch pulado");
     }
     logger.info(
-      { deletedMatches: result.deletedMatches, skipped: result.skipped },
+      {
+        deletedMatches: result.deletedMatches,
+        skipped: result.skipped,
+        notCleaned: result.notCleaned,
+      },
       "Limpeza concluída",
     );
     if (result.skipped.length > 0) process.exitCode = 1;

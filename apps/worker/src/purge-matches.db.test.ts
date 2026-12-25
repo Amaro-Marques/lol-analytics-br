@@ -227,7 +227,16 @@ describe("purge de partidas brutas", () => {
     const stale = plan.patches.find((item) => item.patch === "16.8");
     expect(stale?.markCurrent).toBe(false);
     expect(stale?.reason).toMatch(/vencido/);
-    await applyPurge(db, ["br1"], MIN_SAMPLE, plan.deleteMatches);
+    const result = await applyPurge(db, ["br1"], MIN_SAMPLE, plan.deleteMatches);
+    expect(result.notCleaned).toEqual([
+      {
+        region: "br1",
+        patch: "16.8",
+        matches: 2,
+        reason: "marco de agregação vencido ou ausente",
+      },
+    ]);
+    expect(result.skipped).toEqual([]);
     const old = (await db.select().from(matches)).filter((row) => row.patch === "16.8");
     expect(old).toHaveLength(2);
   });
