@@ -20,7 +20,7 @@ const PROGRESS_EVERY = 100;
 /**
  * Busca a timeline das partidas já gravadas sem ordem de habilidades e preenche a ordem de cada
  * participante. Idempotente: rodar de novo só pega o que faltou. Usa a mesma chave da Riot do
- * worker, então não deve rodar junto com ele, para os dois não dividirem o limite sem saber.
+ * worker e o mesmo limite no Redis: os dois podem rodar juntos, só fica mais lento.
  * Se o comando for interrompido, ou se uma agregação estiver rodando quando ele terminar, rode
  * o backfill de novo: o marco pode ficar em dia com builds velhas.
  *
@@ -75,8 +75,11 @@ async function main(): Promise<void> {
       logger.info({ region, total: matchIds.length, ...counts }, "Backfill concluído");
     }
   } finally {
-    await riotLimit.close();
-    await close();
+    try {
+      await riotLimit.close();
+    } finally {
+      await close();
+    }
   }
 }
 

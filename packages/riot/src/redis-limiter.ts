@@ -251,7 +251,7 @@ if granted < want then
   waitMs = math.max(0, ready - now)
 end
 
-if granted > 0 or waitMs > 0 then
+if granted > 0 then
   save(state, now)
 end
 
@@ -284,11 +284,14 @@ export class RedisRateLimiter implements RateLimiter {
   private readonly lastObserve = new Map<string, { fingerprint: string; at: number }>();
   /** Última ida sem vaga, por escopo. Ingest espera no mínimo 1 s antes da próxima. */
   private readonly lastIngestTrip = new Map<string, number>();
+  /** Não consultar o Redis deste grupo (escopo + método + classe) antes deste instante. */
+  private readonly notBefore = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private seq = 0;
   private pumping = false;
   private fallbackUntil = 0;
   private outageOpen = false;
+  private outageStartedAt: number | undefined;
 
   constructor(options: RedisRateLimiterOptions) {
     this.store = options.store;
@@ -331,7 +334,8 @@ export class RedisRateLimiter implements RateLimiter {
     try {
       await this.run(["observe_app", this.clockArg(), encodeWindows(windows)], scope);
       this.markObserved(`app:${scope}`, windows);
-      this.outageOpen = false;
+      this.clearNotBefore(scope);
+      this.noteSuccess();
     } catch (error) {
       this.noteOutage(error);
       if (this.fallback !== undefined) await this.fallback.observeAppLimit(scope, windows);
@@ -352,7 +356,8 @@ export class RedisRateLimiter implements RateLimiter {
     try {
       await this.run(["observe_method", this.clockArg(), method, encodeWindows(windows)], scope);
       this.markObserved(key, windows);
-      this.outageOpen = false;
+      this.clearNotBefore(scope, method);
+      this.noteSuccess();
     } catch (error) {
       this.noteOutage(error);
       if (this.fallback !== undefined) {
@@ -367,7 +372,7 @@ export class RedisRateLimiter implements RateLimiter {
     if (this.usingFallback()) return;
     try {
       await this.run(["block_app", this.clockArg(), String(remain)], scope);
-      this.outageOpen = false;
+      this.noteSuccess();
     } catch (error) {
       this.noteOutage(error);
     }
@@ -379,7 +384,7 @@ export class RedisRateLimiter implements RateLimiter {
     if (this.usingFallback()) return;
     try {
       await this.run(["block_method", this.clockArg(), method, String(remain)], scope);
-      this.outageOpen = false;
+      this.noteSuccess();
     } catch (error) {
       this.noteOutage(error);
     }
@@ -430,11 +435,39 @@ export class RedisRateLimiter implements RateLimiter {
   private noteOutage(error: unknown): void {
     if (!this.outageOpen) {
       this.outageOpen = true;
+      this.outageStartedAt = this.localNow();
       this.onOutage?.(error);
     }
     if (this.fallback !== undefined) {
       this.fallbackUntil = this.localNow() + FALLBACK_HOLD_MS;
     }
+  }
+
+  private noteSuccess(): void {
+    this.outageOpen = false;
+    this.outageStartedAt = undefined;
+  }
+
+  private clearNotBefore(scope: string, method?: string): void {
+    const prefix = method === undefined ? `${scope}|` : `${scope}|${method}|`;
+    for (const key of this.notBefore.keys()) {
+      if (key.startsWith(prefix)) this.notBefore.delete(key);
+    }
+  }
+
+  private groupReadyAt(scope: string, method: string, priority: Priority): number {
+    const group = `${scope}|${method}|${priority}`;
+    let ready = this.notBefore.get(group) ?? 0;
+    if (priority === "ingest") {
+      const last = this.lastIngestTrip.get(scope);
+      if (last !== undefined) ready = Math.max(ready, last + INGEST_MIN_GAP_MS);
+    }
+    return ready;
+  }
+
+  private giveUpAt(waiter: Waiter): number {
+    const outageAt = this.outageStartedAt ?? waiter.startedAt;
+    return Math.max(outageAt, waiter.startedAt) + WORKER_GIVE_UP_MS;
   }
 
   private async pump(): Promise<void> {
@@ -446,17 +479,48 @@ export class RedisRateLimiter implements RateLimiter {
         this.timer = undefined;
       }
 
-      this.waiters.sort(
-        (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || a.seq - b.seq,
-      );
-
-      const deferred = new Set<number>();
       let wakeIn = Number.POSITIVE_INFINITY;
 
       while (this.waiters.length > 0) {
-        const waiter = this.waiters.find((item) => !deferred.has(item.seq));
-        if (waiter === undefined) break;
+        this.waiters.sort(
+          (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || a.seq - b.seq,
+        );
+
         const now = this.localNow();
+        let waiter: Waiter | undefined;
+        for (const candidate of this.waiters) {
+          if (this.usingFallback()) {
+            waiter = candidate;
+            break;
+          }
+          const scope = bucketScope(candidate.region, candidate.method);
+          const readyAt = this.groupReadyAt(scope, candidate.method, candidate.priority);
+          if (readyAt > now) {
+            if (candidate.deadline !== undefined && readyAt > candidate.deadline) {
+              this.waiters.splice(this.waiters.indexOf(candidate), 1);
+              candidate.reject(new RiotBusyError());
+              waiter = undefined;
+              break;
+            }
+            wakeIn = Math.min(
+              wakeIn,
+              readyAt - now + Math.floor(Math.random() * (WAIT_JITTER_MS + 1)),
+            );
+            continue;
+          }
+          waiter = candidate;
+          break;
+        }
+        if (waiter === undefined) {
+          if (this.waiters.length === 0) break;
+          const stillReady = this.waiters.some((item) => {
+            if (this.usingFallback()) return true;
+            const scope = bucketScope(item.region, item.method);
+            return this.groupReadyAt(scope, item.method, item.priority) <= this.localNow();
+          });
+          if (stillReady) continue;
+          break;
+        }
 
         if (this.usingFallback()) {
           this.waiters.splice(this.waiters.indexOf(waiter), 1);
@@ -478,17 +542,8 @@ export class RedisRateLimiter implements RateLimiter {
         }
 
         const scope = bucketScope(waiter.region, waiter.method);
-        if (waiter.priority === "ingest" && waiter.sawRedis) {
-          const last = this.lastIngestTrip.get(scope);
-          if (last !== undefined && now - last < INGEST_MIN_GAP_MS) {
-            deferred.add(waiter.seq);
-            wakeIn = Math.min(wakeIn, INGEST_MIN_GAP_MS - (now - last));
-            continue;
-          }
-        }
         const batch = this.waiters.filter(
           (item) =>
-            !deferred.has(item.seq) &&
             bucketScope(item.region, item.method) === scope &&
             item.method === waiter.method &&
             item.priority === waiter.priority,
@@ -507,18 +562,20 @@ export class RedisRateLimiter implements RateLimiter {
             scope,
           );
           reply = parseAcquire(raw);
-          this.outageOpen = false;
+          this.noteSuccess();
         } catch (error) {
           this.noteOutage(error);
           if (this.fallback !== undefined) {
             continue;
           }
           const failedAt = this.localNow();
-          if (failedAt - waiter.startedAt >= WORKER_GIVE_UP_MS) {
-            this.waiters.splice(this.waiters.indexOf(waiter), 1);
-            waiter.reject(new RiotBusyError());
-            continue;
+          for (const item of [...this.waiters]) {
+            if (failedAt >= this.giveUpAt(item)) {
+              this.waiters.splice(this.waiters.indexOf(item), 1);
+              item.reject(new RiotBusyError());
+            }
           }
+          if (this.waiters.length === 0) return;
           this.arm(WORKER_RETRY_MS);
           return;
         }
@@ -526,46 +583,47 @@ export class RedisRateLimiter implements RateLimiter {
         for (const item of batch) item.sawRedis = true;
 
         let granted = reply.granted;
-        while (granted > 0) {
-          const index = this.waiters.findIndex(
-            (item) =>
-              bucketScope(item.region, item.method) === scope &&
-              item.method === waiter.method &&
-              item.priority === waiter.priority,
-          );
-          if (index < 0) break;
+        for (const item of batch) {
+          if (granted <= 0) break;
+          const index = this.waiters.findIndex((current) => current.seq === item.seq);
+          if (index < 0) continue;
           const [ready] = this.waiters.splice(index, 1);
           ready?.grant();
           granted -= 1;
         }
 
-        const leftover = this.waiters.filter(
-          (item) =>
-            bucketScope(item.region, item.method) === scope &&
-            item.method === waiter.method &&
-            item.priority === waiter.priority,
-        );
-        if (leftover.length === 0) continue;
+        if (reply.granted >= batch.length) continue;
 
+        const leftover = batch.filter((item) =>
+          this.waiters.some((current) => current.seq === item.seq),
+        );
         const after = this.localNow();
         const minWait =
           waiter.priority === "ingest" ? Math.max(reply.waitMs, INGEST_MIN_GAP_MS) : reply.waitMs;
+        this.notBefore.set(`${scope}|${waiter.method}|${waiter.priority}`, after + minWait);
         if (waiter.priority === "ingest") this.lastIngestTrip.set(scope, after);
         const waitMs = minWait + Math.floor(Math.random() * (WAIT_JITTER_MS + 1));
         for (const current of leftover) {
           if (current.deadline !== undefined && after + minWait > current.deadline) {
             this.waiters.splice(this.waiters.indexOf(current), 1);
             current.reject(new RiotBusyError());
-            continue;
           }
-          deferred.add(current.seq);
-          wakeIn = Math.min(wakeIn, waitMs);
         }
+        wakeIn = Math.min(wakeIn, waitMs);
       }
 
       if (Number.isFinite(wakeIn)) this.arm(wakeIn);
     } finally {
       this.pumping = false;
+      if (this.waiters.length > 0 && this.timer === undefined) {
+        const now = this.localNow();
+        const canRun = this.waiters.some((item) => {
+          if (this.usingFallback()) return true;
+          const scope = bucketScope(item.region, item.method);
+          return this.groupReadyAt(scope, item.method, item.priority) <= now;
+        });
+        if (canRun) queueMicrotask(() => void this.pump());
+      }
     }
   }
 

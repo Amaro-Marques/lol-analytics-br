@@ -96,8 +96,11 @@ async function main(): Promise<void> {
       await worker.close();
       await queue.close();
       await connection.quit();
-      await riotLimit.close();
-      await closeDb();
+      try {
+        await riotLimit.close();
+      } finally {
+        await closeDb();
+      }
     } catch (error) {
       logger.error({ err: error }, "Falha ao encerrar o worker");
       process.exitCode = 1;
