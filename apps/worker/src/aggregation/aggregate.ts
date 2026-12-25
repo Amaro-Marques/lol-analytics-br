@@ -10,6 +10,7 @@ import {
 import {
   AGGREGATE_KIND,
   getIngestionCursor,
+  PURGED_AGGREGATE_CURSOR,
   setIngestionCursor,
   type Database,
 } from "@lol/db/ingestion";
@@ -77,8 +78,13 @@ export async function aggregateRegion(
 
   for (const fingerprint of fingerprints) {
     const { patch } = fingerprint;
-    const mark = aggregationMark(minSampleGames, fingerprint);
     const stored = await getIngestionCursor(db, region, AGGREGATE_KIND, patch);
+    // Patch limpo fica de fora mesmo que voltem partidas ou que a versão da agregação mude.
+    if (stored === PURGED_AGGREGATE_CURSOR) {
+      skipped.push(patch);
+      continue;
+    }
+    const mark = aggregationMark(minSampleGames, fingerprint);
     if (stored === mark) {
       skipped.push(patch);
       continue;
