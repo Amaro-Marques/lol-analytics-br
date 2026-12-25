@@ -10,6 +10,7 @@ import {
   getIngestionCursor,
   listMatchIdsForPatch,
   listPatchMatchSummaries,
+  lockAggregateCursor,
   PURGED_AGGREGATE_CURSOR,
   setIngestionCursor,
   withReadOnly,
@@ -48,6 +49,20 @@ export interface PurgePlan {
   readonly deleteMatches: number;
 }
 
+export interface PurgeSkip {
+  readonly region: string;
+  readonly patch: string;
+  readonly reason: string;
+}
+
+export interface PurgeApplyResult {
+  readonly plan: PurgePlan;
+  /** Partidas de fato apagadas nesta rodada. */
+  readonly deletedMatches: number;
+  /** Patches que o plano ia limpar e que ficaram, com o motivo. */
+  readonly skipped: readonly PurgeSkip[];
+}
+
 export interface PurgeHooks {
   /** Roda depois de cada lote apagado. Só para testes de interrupção. */
   readonly afterBatch?: (region: string, patch: string, deleted: number) => Promise<void>;
@@ -59,6 +74,35 @@ export function databaseHost(url: string): string {
   } catch {
     return "(host inválido)";
   }
+}
+
+export function formatPurgeDate(value: Date | null): string {
+  return value === null ? "-" : value.toISOString();
+}
+
+/** Campos do relatório de um patch, já com as datas em texto. */
+export function purgePatchReport(item: PatchPurgePlan): {
+  readonly region: string;
+  readonly patch: string;
+  readonly action: string;
+  readonly matches: number;
+  readonly participants: number;
+  readonly firstStartedAt: string;
+  readonly lastStartedAt: string;
+  readonly markCurrent: boolean;
+  readonly reason: string | null;
+} {
+  return {
+    region: item.region,
+    patch: item.patch,
+    action: item.keep ? "fica" : item.markCurrent ? "sai" : "não limpa",
+    matches: item.matches,
+    participants: item.participants,
+    firstStartedAt: formatPurgeDate(item.firstStartedAt),
+    lastStartedAt: formatPurgeDate(item.lastStartedAt),
+    markCurrent: item.markCurrent,
+    reason: item.reason,
+  };
 }
 
 export async function planPurge(
@@ -120,6 +164,35 @@ export async function simulatePurge(
   return withReadOnly(db, (tx) => planPurge(tx, regions, minSampleGames));
 }
 
+/**
+ * Confere o marco de novo, com a linha travada, e só então grava `purged`.
+ * Se a impressão digital mudou, este patch não é limpo.
+ */
+async function claimPatchForPurge(
+  db: Database,
+  region: string,
+  patch: string,
+  minSampleGames: number,
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }> {
+  return db.transaction(async (tx) => {
+    const stored = await lockAggregateCursor(tx, region, patch);
+    if (stored === PURGED_AGGREGATE_CURSOR) return { ok: true };
+
+    const fingerprints = await listPatchFingerprints(tx, region);
+    const fingerprint = fingerprints.find((item) => item.patch === patch);
+    const expected =
+      fingerprint === undefined
+        ? null
+        : aggregationMark(minSampleGames, fingerprint, AGGREGATION_VERSION);
+    if (stored === null || expected === null || stored !== expected) {
+      return { ok: false, reason: "marco de agregação vencido ou ausente" };
+    }
+
+    await setIngestionCursor(tx, region, AGGREGATE_KIND, patch, PURGED_AGGREGATE_CURSOR);
+    return { ok: true };
+  });
+}
+
 export async function applyPurge(
   db: Database,
   regions: readonly string[],
@@ -127,7 +200,7 @@ export async function applyPurge(
   expectMatches: number,
   hooks: PurgeHooks = {},
   batchSize: number = PURGE_BATCH_SIZE,
-): Promise<PurgePlan> {
+): Promise<PurgeApplyResult> {
   const plan = await planPurge(db, regions, minSampleGames);
   if (plan.deleteMatches !== expectMatches) {
     throw new Error(
@@ -135,18 +208,26 @@ export async function applyPurge(
     );
   }
 
+  let deletedMatches = 0;
+  const skipped: PurgeSkip[] = [];
+
   for (const item of plan.patches) {
     if (item.keep || !item.markCurrent) continue;
-    await setIngestionCursor(db, item.region, AGGREGATE_KIND, item.patch, PURGED_AGGREGATE_CURSOR);
+    const claimed = await claimPatchForPurge(db, item.region, item.patch, minSampleGames);
+    if (!claimed.ok) {
+      skipped.push({ region: item.region, patch: item.patch, reason: claimed.reason });
+      continue;
+    }
     for (;;) {
       const ids = await listMatchIdsForPatch(db, item.region, item.patch, batchSize);
       if (ids.length === 0) break;
       const deleted = await db.transaction(async (tx) => deleteMatchesByIds(tx, ids));
+      deletedMatches += deleted;
       if (hooks.afterBatch !== undefined) await hooks.afterBatch(item.region, item.patch, deleted);
     }
   }
 
-  return plan;
+  return { plan, deletedMatches, skipped };
 }
 
 function parseArgs(argv: readonly string[]): { apply: boolean; expectMatches: number | undefined } {
@@ -155,10 +236,6 @@ function parseArgs(argv: readonly string[]): { apply: boolean; expectMatches: nu
   const expectMatches =
     expectArg === undefined ? undefined : Number(expectArg.slice("--expect-matches=".length));
   return { apply, expectMatches };
-}
-
-function formatDate(value: Date | null): string {
-  return value === null ? "-" : value.toISOString();
 }
 
 async function main(): Promise<void> {
@@ -175,20 +252,7 @@ async function main(): Promise<void> {
         DEFAULT_INGEST_CONFIG.minSampleGames,
       );
       for (const item of plan.patches) {
-        logger.info(
-          {
-            region: item.region,
-            patch: item.patch,
-            action: item.keep ? "fica" : item.markCurrent ? "sai" : "não limpa",
-            matches: item.matches,
-            participants: item.participants,
-            firstStartedAt: formatDate(item.firstStartedAt),
-            lastStartedAt: formatDate(item.lastStartedAt),
-            markCurrent: item.markCurrent,
-            reason: item.reason,
-          },
-          "Patch",
-        );
+        logger.info(purgePatchReport(item), "Patch");
       }
       logger.info({ deleteMatches: plan.deleteMatches }, "Simulação concluída");
       return;
@@ -198,13 +262,20 @@ async function main(): Promise<void> {
       throw new Error("Apagar exige --apply --expect-matches=<total da simulação>.");
     }
 
-    const plan = await applyPurge(
+    const result = await applyPurge(
       db,
       env.INGEST_REGIONS,
       DEFAULT_INGEST_CONFIG.minSampleGames,
       expectMatches,
     );
-    logger.info({ deleteMatches: plan.deleteMatches }, "Limpeza concluída");
+    for (const item of result.skipped) {
+      logger.info(item, "Patch pulado");
+    }
+    logger.info(
+      { deletedMatches: result.deletedMatches, skipped: result.skipped },
+      "Limpeza concluída",
+    );
+    if (result.skipped.length > 0) process.exitCode = 1;
   } finally {
     await close();
   }

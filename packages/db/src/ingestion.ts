@@ -2,7 +2,7 @@
  * Consultas da ingestão. Todas são idempotentes: rodar de novo o mesmo trabalho não duplica
  * partidas, participantes, jogadores nem ranks.
  */
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, max, min, ne, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type * as schema from "./schema";
 import { ingestionState, matchParticipants, matches, playerRanks, players } from "./schema";
@@ -256,6 +256,57 @@ export async function setIngestionCursor(
 }
 
 /**
+ * Grava o marco da agregação, sem substituir `purged`. A condição vai no próprio upsert:
+ * ler e depois gravar deixaria a limpeza perder a corrida.
+ */
+export async function setAggregateCursorIfNotPurged(
+  db: Database,
+  region: string,
+  patch: string,
+  cursor: string,
+): Promise<void> {
+  await db
+    .insert(ingestionState)
+    .values({
+      region,
+      kind: AGGREGATE_KIND,
+      scope: patch,
+      cursor,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [ingestionState.region, ingestionState.kind, ingestionState.scope],
+      set: { cursor, updatedAt: new Date() },
+      setWhere: sql`${ingestionState.cursor} is distinct from ${PURGED_AGGREGATE_CURSOR}`,
+    });
+}
+
+/**
+ * Trava a linha do marco de agregação. Só vale dentro de uma transação: a limpeza confere
+ * a impressão digital e grava `purged` enquanto segura essa trava.
+ */
+export async function lockAggregateCursor(
+  db: Database,
+  region: string,
+  patch: string,
+): Promise<string | null> {
+  const rows = await db
+    .select({ cursor: ingestionState.cursor })
+    .from(ingestionState)
+    .where(
+      and(
+        eq(ingestionState.region, region),
+        eq(ingestionState.kind, AGGREGATE_KIND),
+        eq(ingestionState.scope, patch),
+      ),
+    )
+    .for("update")
+    .limit(1);
+  const cursor = rows[0]?.cursor;
+  return cursor === undefined || cursor === null || cursor === "" ? null : cursor;
+}
+
+/**
  * Zera o marco de agregação de cada patch da região, para a próxima rodada recalcular. Não mexe
  * em marco `purged`: a limpeza de partidas (H4b) ainda pode estar no meio.
  */
@@ -290,8 +341,8 @@ export async function listPatchMatchSummaries(
     .select({
       patch: matches.patch,
       matches: sql<number>`count(*)::int`,
-      firstStartedAt: sql<Date | null>`min(${matches.startedAt})`,
-      lastStartedAt: sql<Date | null>`max(${matches.startedAt})`,
+      firstStartedAt: min(matches.startedAt),
+      lastStartedAt: max(matches.startedAt),
     })
     .from(matches)
     .where(eq(matches.region, region))

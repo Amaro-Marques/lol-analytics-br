@@ -7,6 +7,7 @@ import {
 import {
   AGGREGATE_KIND,
   getIngestionCursor,
+  listPatchMatchSummaries,
   type MatchInsert,
   type ParticipantInsert,
   PURGED_AGGREGATE_CURSOR,
@@ -105,6 +106,12 @@ describe("purge de partidas brutas", () => {
       "16.11",
       "16.10",
     ]);
+    const summaries = await listPatchMatchSummaries(db, "br1");
+    const oldest = summaries.find((item) => item.patch === "16.8");
+    expect(oldest?.firstStartedAt).toBeInstanceOf(Date);
+    expect(oldest?.lastStartedAt).toBeInstanceOf(Date);
+    expect(oldest?.firstStartedAt?.toISOString()).toBe("2026-12-01T00:00:00.000Z");
+    expect(oldest?.lastStartedAt?.toISOString()).toBe("2026-12-01T00:00:00.000Z");
 
     await applyPurge(db, ["br1"], MIN_SAMPLE, plan.deleteMatches);
 
@@ -139,7 +146,7 @@ describe("purge de partidas brutas", () => {
           throw new Error("não esperado");
         },
         getMatchIds: async () => [],
-        getMatch: async () => buildMatch({ matchId: "BR1_LATE" }),
+        getMatch: async () => buildMatch({ matchId: "BR1_LATE", gameVersion: "16.8.1" }),
         getMatchTimeline: async () => {
           timelines += 1;
           throw new Error("timeline não deveria ser pedida");
@@ -151,9 +158,6 @@ describe("purge de partidas brutas", () => {
       now: () => new Date(),
       itemGroups: ITEMS,
     };
-    // A fixture nasce no 16.23. Forçamos o patch limpo gravando o marco e usando o patch da fixture
-    // depois de marcar 16.23 como purged.
-    await setIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23", PURGED_AGGREGATE_CURSOR);
     const result = await handleMatch(deps, { region: "br1", matchId: "BR1_LATE", depth: 0 });
     expect(result).toEqual({ status: "skipped", reason: "purged-patch" });
     expect(timelines).toBe(0);
@@ -262,5 +266,102 @@ describe("purge de partidas brutas", () => {
     await applyPurge(db, ["br1"], MIN_SAMPLE, plan.deleteMatches);
     const kr = (await db.select().from(matches)).filter((row) => row.region === "kr");
     expect(kr).toHaveLength(2);
+  });
+
+  it("partida nova no 16.8 durante a limpeza do 16.9 impede apagar o 16.8", async () => {
+    const db = await seedFourPatches();
+    const plan = await planPurge(db, ["br1"], MIN_SAMPLE);
+    const result = await applyPurge(db, ["br1"], MIN_SAMPLE, plan.deleteMatches, {
+      afterBatch: async (_region, patch) => {
+        if (patch !== "16.9") return;
+        await saveMatch(db, matchRow("BR1_LATE_168", "16.8"), [
+          participant("BR1_LATE_168", "lateA", "16.8"),
+          participant("BR1_LATE_168", "lateB", "16.8"),
+        ]);
+      },
+    });
+
+    expect(result.skipped).toEqual([
+      { region: "br1", patch: "16.8", reason: "marco de agregação vencido ou ausente" },
+    ]);
+    expect(result.deletedMatches).toBe(2);
+    const remaining = (await db.select().from(matches)).map((row) => row.patch).toSorted();
+    expect(remaining).toEqual(["16.10", "16.10", "16.11", "16.11", "16.8", "16.8", "16.8"]);
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.8")).not.toBe(
+      PURGED_AGGREGATE_CURSOR,
+    );
+
+    await aggregateRegion(db, "br1", MIN_SAMPLE, ITEMS);
+    const stats = await db.select().from(championRoleStats);
+    const row = stats.find((item) => item.patch === "16.8" && item.championId === 103);
+    expect(row?.games).toBe(6);
+  });
+
+  it("agregação não substitui o marco purged gravado no meio da contagem", async () => {
+    const db = await seedFourPatches();
+    await saveMatch(db, matchRow("BR1_EXTRA", "16.11"), [
+      participant("BR1_EXTRA", "extraA", "16.11"),
+      participant("BR1_EXTRA", "extraB", "16.11"),
+    ]);
+
+    await aggregateRegion(db, "br1", MIN_SAMPLE, ITEMS, {
+      beforeCount: async (patch) => {
+        if (patch === "16.11") {
+          await setIngestionCursor(db, "br1", AGGREGATE_KIND, "16.11", PURGED_AGGREGATE_CURSOR);
+        }
+      },
+    });
+
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.11")).toBe(
+      PURGED_AGGREGATE_CURSOR,
+    );
+  });
+
+  it("sobra de patch purged não muda as estatísticas na agregação", async () => {
+    const db = await seedFourPatches();
+    const plan = await planPurge(db, ["br1"], MIN_SAMPLE);
+    await applyPurge(db, ["br1"], MIN_SAMPLE, plan.deleteMatches);
+    await saveMatch(db, matchRow("BR1_LEFT", "16.8"), [
+      participant("BR1_LEFT", "leftA", "16.8"),
+      participant("BR1_LEFT", "leftB", "16.8"),
+    ]);
+    const before = await snapshotStats(db);
+    await aggregateRegion(db, "br1", MIN_SAMPLE, ITEMS);
+    expect(await snapshotStats(db)).toEqual(before);
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.8")).toBe(
+      PURGED_AGGREGATE_CURSOR,
+    );
+  });
+
+  it("duas regiões no mesmo plano mantêm cada uma os seus 2 patches mais novos", async () => {
+    const db = await seedFourPatches();
+    for (const patch of ["16.6", "16.7", "16.8", "16.9"]) {
+      await saveMatch(db, matchRow(`KR1_${patch}`, patch, "kr"), [
+        participant(`KR1_${patch}`, `k${patch}a`, patch, "kr"),
+        participant(`KR1_${patch}`, `k${patch}b`, patch, "kr"),
+      ]);
+    }
+    await aggregateRegion(db, "kr", MIN_SAMPLE, ITEMS);
+
+    const plan = await planPurge(db, ["br1", "kr"], MIN_SAMPLE);
+    expect(
+      plan.patches.filter((item) => item.region === "br1" && item.keep).map((item) => item.patch),
+    ).toEqual(["16.11", "16.10"]);
+    expect(
+      plan.patches.filter((item) => item.region === "kr" && item.keep).map((item) => item.patch),
+    ).toEqual(["16.9", "16.8"]);
+
+    await applyPurge(db, ["br1", "kr"], MIN_SAMPLE, plan.deleteMatches);
+    const remaining = (await db.select().from(matches))
+      .map((row) => `${row.region}:${row.patch}`)
+      .toSorted();
+    expect(remaining).toEqual([
+      "br1:16.10",
+      "br1:16.10",
+      "br1:16.11",
+      "br1:16.11",
+      "kr:16.8",
+      "kr:16.9",
+    ]);
   });
 });

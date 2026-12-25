@@ -11,7 +11,7 @@ import {
   AGGREGATE_KIND,
   getIngestionCursor,
   PURGED_AGGREGATE_CURSOR,
-  setIngestionCursor,
+  setAggregateCursorIfNotPurged,
   type Database,
 } from "@lol/db/ingestion";
 import pino from "pino";
@@ -107,7 +107,7 @@ export async function aggregateRegion(
       buildOptions = options.length;
       // Grava a impressão lida antes de contar, não uma leitura nova: partida que entrou no
       // meio fica de fora do marco e a próxima rodada recalcula.
-      await setIngestionCursor(db, region, AGGREGATE_KIND, patch, mark);
+      await setAggregateCursorIfNotPurged(db, region, patch, mark);
     }
 
     results.push({ patch, rows: rows.length, buildOptions });
