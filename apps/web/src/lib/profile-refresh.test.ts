@@ -46,7 +46,6 @@ vi.mock("./riot", () => {
     throw new Error("a atualização usa o cliente próprio");
   };
   return {
-    getRiotClient: forbidden,
     getVisitRiotClient: forbidden,
     getRefreshRiotClient: () => riot,
   };

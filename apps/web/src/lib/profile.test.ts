@@ -117,6 +117,22 @@ describe("parseRiotId", () => {
   it("remove espaços das pontas", () => {
     expect(parseRiotId("  Nome  ", " BR1 ")).toEqual({ gameName: "Nome", tagLine: "BR1" });
   });
+
+  it.each(["São João", "한국인", "中文名字", "اللاعب", "O.o", "a_b", "ㅤㅤㅤ"])(
+    "aceita o nome %s",
+    (name) => {
+      expect(parseRiotId(name, "BR1")).toEqual({ gameName: name, tagLine: "BR1" });
+    },
+  );
+
+  it("remove marcas de direção e recusa nome proibido", () => {
+    expect(parseRiotId("\u2066Nome\u2069", "BR1")).toEqual({ gameName: "Nome", tagLine: "BR1" });
+    expect(parseRiotId("Nome", "\u2066BR1\u2069")).toEqual({ gameName: "Nome", tagLine: "BR1" });
+    expect(parseRiotId("No/me", "BR1")).toBeNull();
+    expect(parseRiotId("Nome#x", "BR1")).toBeNull();
+    expect(parseRiotId("...", "BR1")).toBeNull();
+    expect(parseRiotId("No\u0001me", "BR1")).toBeNull();
+  });
 });
 
 describe("rankedSoloFrom", () => {

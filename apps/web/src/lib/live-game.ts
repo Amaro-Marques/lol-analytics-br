@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { RiotApiError } from "@lol/riot/errors";
+import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { CurrentGameInfoDto, MatchDto } from "@lol/riot/schemas";
 import type { RegionId } from "@lol/shared/regions";
 import { patchInUse, statsForPatch } from "./meta";
@@ -19,8 +19,16 @@ import {
   normalizeRiotId,
   topChampionsFrom,
 } from "./profile";
-import { cached } from "./redis";
-import { getRiotClient } from "./riot";
+import {
+  isAccountByRiotIdNotFound,
+  rejectIfProfileMissing,
+  rememberMissingProfile,
+} from "./profile-missing";
+import { cached, readCache } from "./redis";
+import { getLiveBulkRiotClient, getLiveRiotClient } from "./riot";
+import { withDeadlineUntil } from "./riot-deadline";
+import { countVisitor } from "./visitor-cap";
+import { LIVE_BULK_DEADLINE_MS, SCREEN_DEADLINE_MS } from "./visitor-limits";
 import { inferTeamRoles, roleDistributionFrom, type Role, type RoleDistribution } from "./roles";
 
 /*
@@ -218,27 +226,54 @@ export function toLiveGame(info: CurrentGameInfoDto): LiveGame {
   };
 }
 
+/** Prazo da conta e da partida ativa, o mesmo para a renderização atual. */
+const liveUserUntil = cache(() => Date.now() + SCREEN_DEADLINE_MS);
+const liveBulkUntil = cache(() => Date.now() + LIVE_BULK_DEADLINE_MS);
+
+function accountCacheKey(region: RegionId, gameName: string, tagLine: string): string {
+  const id = normalizeRiotId(gameName, tagLine);
+  return `account:v2:${region}:${id.gameName}#${id.tagLine}`;
+}
+
+function liveGameCacheKey(region: RegionId, puuid: string): string {
+  return `live-game:v2:${region}:${puuid}`;
+}
+
 /** Riot ID para PUUID, com cache. Conta inexistente vira RiotApiError 404. */
 export const resolveAccount = cache(
-  (region: RegionId, gameName: string, tagLine: string): Promise<ResolvedAccount> => {
+  async (region: RegionId, gameName: string, tagLine: string): Promise<ResolvedAccount> => {
     // A chave ignora maiúsculas, como a própria Riot. O valor guarda o nome oficial.
     const id = normalizeRiotId(gameName, tagLine);
-    return cached(
-      `account:v2:${region}:${id.gameName}#${id.tagLine}`,
-      ACCOUNT_CACHE_SECONDS,
-      async () => {
-        const account = await getRiotClient().getAccountByRiotId({
-          region,
-          gameName: id.gameName,
-          tagLine: id.tagLine,
-          priority: "user",
-        });
+    const key = accountCacheKey(region, id.gameName, id.tagLine);
+    const hit = await readCache<ResolvedAccount>(key);
+    if (hit !== undefined) {
+      const liveHit = await readCache<LiveGame | null>(liveGameCacheKey(region, hit.puuid));
+      if (liveHit === undefined) await countVisitor("live");
+      return hit;
+    }
+    await rejectIfProfileMissing(region, id.gameName, id.tagLine);
+    await countVisitor("live");
+    return cached(key, ACCOUNT_CACHE_SECONDS, async () => {
+      try {
+        const account = await withDeadlineUntil(liveUserUntil(), () =>
+          getLiveRiotClient().getAccountByRiotId({
+            region,
+            gameName: id.gameName,
+            tagLine: id.tagLine,
+            priority: "user",
+          }),
+        );
         return {
           puuid: account.puuid,
           riotId: { gameName: account.gameName, tagLine: account.tagLine },
         };
-      },
-    );
+      } catch (error) {
+        if (isAccountByRiotIdNotFound(error)) {
+          await rememberMissingProfile(region, id.gameName, id.tagLine);
+        }
+        throw error;
+      }
+    });
   },
 );
 
@@ -249,15 +284,17 @@ export const resolveAccount = cache(
  */
 export function findLiveGame(region: RegionId, puuid: string): Promise<LiveGame | null> {
   return cached<LiveGame | null>(
-    `live-game:v2:${region}:${puuid}`,
+    liveGameCacheKey(region, puuid),
     LIVE_GAME_CACHE_SECONDS,
     async () => {
       try {
-        const info = await getRiotClient().getActiveGameByPuuid({
-          region,
-          puuid,
-          priority: "user",
-        });
+        const info = await withDeadlineUntil(liveUserUntil(), () =>
+          getLiveRiotClient().getActiveGameByPuuid({
+            region,
+            puuid,
+            priority: "user",
+          }),
+        );
         return toLiveGame(info);
       } catch (error) {
         if (error instanceof RiotApiError && error.status === 404) return null;
@@ -273,7 +310,9 @@ export function findLiveGame(region: RegionId, puuid: string): Promise<LiveGame 
  */
 export function loadRiotId(region: RegionId, puuid: string): Promise<RiotIdParts> {
   return cached(`riot-id:v1:${region}:${puuid}`, ACCOUNT_CACHE_SECONDS, async () => {
-    const account = await getRiotClient().getAccountByPuuid({ region, puuid, priority: "user" });
+    const account = await withDeadlineUntil(liveBulkUntil(), () =>
+      getLiveBulkRiotClient().getAccountByPuuid({ region, puuid, priority: "user-bulk" }),
+    );
     return { gameName: account.gameName, tagLine: account.tagLine };
   });
 }
@@ -281,11 +320,13 @@ export function loadRiotId(region: RegionId, puuid: string): Promise<RiotIdParts
 /** Elo solo/duo e flex de um participante, com cache de cinco minutos. */
 export function loadPlayerRanks(region: RegionId, puuid: string): Promise<PlayerRanks> {
   return cached(`live-ranks:v1:${region}:${puuid}`, PLAYER_CACHE_SECONDS, async () => {
-    const entries = await getRiotClient().getLeagueEntriesByPuuid({
-      region,
-      puuid,
-      priority: "user",
-    });
+    const entries = await withDeadlineUntil(liveBulkUntil(), () =>
+      getLiveBulkRiotClient().getLeagueEntriesByPuuid({
+        region,
+        puuid,
+        priority: "user-bulk",
+      }),
+    );
     return {
       solo: rankedFrom(entries, RANKED_SOLO_QUEUE_TYPE),
       flex: rankedFrom(entries, RANKED_FLEX_QUEUE_TYPE),
@@ -296,11 +337,13 @@ export function loadPlayerRanks(region: RegionId, puuid: string): Promise<Player
 /** Maestria de todos os campeões do jogador, com mais pontos primeiro. Cache de uma hora. */
 export function loadMasteries(region: RegionId, puuid: string): Promise<MasteryEntry[]> {
   return cached(`live-mastery:v1:${region}:${puuid}`, MASTERY_CACHE_SECONDS, async () => {
-    const masteries = await getRiotClient().getChampionMasteries({
-      region,
-      puuid,
-      priority: "user",
-    });
+    const masteries = await withDeadlineUntil(liveBulkUntil(), () =>
+      getLiveBulkRiotClient().getChampionMasteries({
+        region,
+        puuid,
+        priority: "user-bulk",
+      }),
+    );
     return masteries
       .map((mastery) => ({
         championId: mastery.championId,
@@ -423,13 +466,15 @@ export function summarizeStats(all: readonly LiveMatchFacts[]): PlayerStats {
  * busca reaproveita a primeira em vez de gastar outra chamada.
  */
 const getMatchOnce = cache((region: RegionId, matchId: string) =>
-  getRiotClient().getMatch({ region, matchId, priority: "user" }),
+  withDeadlineUntil(liveBulkUntil(), () =>
+    getLiveBulkRiotClient().getMatch({ region, matchId, priority: "user-bulk" }),
+  ),
 );
 
 /**
  * Partidas ranqueadas recentes do jogador na fila dada, com cache de dez minutos por jogador e
- * fila. Uma chamada lista os ids e uma busca cada partida. Partida que falha fica de fora. Se
- * todas falharem, o erro sobe e não entra no cache.
+ * fila. Uma chamada lista os ids e uma busca cada partida. 404 e resposta fora do formato ficam
+ * de fora. Falha passageira (429, ocupado, prazo, rede, 5xx) derruba as estatísticas e não grava.
  */
 export function loadRecentStats(
   region: RegionId,
@@ -440,37 +485,41 @@ export function loadRecentStats(
     `live-stats:v2:${region}:${puuid}:${queueId}`,
     LIVE_STATS_CACHE_SECONDS,
     async () => {
-      const matchIds = await getRiotClient().getMatchIds({
-        region,
-        puuid,
-        queue: queueId,
-        type: "ranked",
-        count: LIVE_STATS_MATCH_COUNT,
-        priority: "user",
-      });
+      const matchIds = await withDeadlineUntil(liveBulkUntil(), () =>
+        getLiveBulkRiotClient().getMatchIds({
+          region,
+          puuid,
+          queue: queueId,
+          type: "ranked",
+          count: LIVE_STATS_MATCH_COUNT,
+          priority: "user-bulk",
+        }),
+      );
 
       const settled = await Promise.allSettled(
         matchIds.map((matchId) => getMatchOnce(region, matchId)),
       );
 
       const matches: LiveMatchFacts[] = [];
-      let failed = 0;
       for (const result of settled) {
         if (result.status === "rejected") {
-          failed += 1;
+          if (!isPermanentMatchFailure(result.reason)) throw result.reason;
           continue;
         }
         const match = liveMatchFactsFrom(result.value, puuid);
         if (match !== null) matches.push(match);
-      }
-      if (failed > 0 && failed === matchIds.length) {
-        throw new Error("Nenhuma partida recente pôde ser carregada");
       }
 
       matches.sort((a, b) => b.playedAtMs - a.playedAtMs);
       return summarizeStats(matches);
     },
   );
+}
+
+/** Partida que a Riot não vai entregar numa nova tentativa: não existe ou veio fora do formato. */
+function isPermanentMatchFailure(error: unknown): boolean {
+  if (error instanceof RiotResponseError) return true;
+  return error instanceof RiotApiError && error.status === 404;
 }
 
 /**

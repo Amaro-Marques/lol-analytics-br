@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { CurrentGameInfoDto, MatchDto } from "@lol/riot/schemas";
 import {
   isLiveGameEnabled,
@@ -17,12 +18,22 @@ import {
 
 // Os mocks evitam carregar o runtime do Next, o banco, o Redis e a chave da Riot nos testes.
 const riot = vi.hoisted(() => ({ getMatchIds: vi.fn(), getMatch: vi.fn() }));
+const cacheWrites = vi.hoisted(() => [] as string[]);
 
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn }));
 vi.mock("./redis", () => ({
-  cached: <T>(_key: string, _ttl: number, load: () => Promise<T>) => load(),
+  cached: async <T>(key: string, _ttl: number, load: () => Promise<T>) => {
+    const value = await load();
+    cacheWrites.push(key);
+    return value;
+  },
+  readCache: async () => undefined,
+  writeCache: async () => undefined,
 }));
-vi.mock("./riot", () => ({ getRiotClient: () => riot }));
+vi.mock("./riot", () => ({
+  getLiveRiotClient: () => riot,
+  getLiveBulkRiotClient: () => riot,
+}));
 vi.mock("./meta", () => ({ patchInUse: vi.fn(), statsForPatch: vi.fn() }));
 
 function facts(overrides: Partial<LiveMatchFacts> = {}): LiveMatchFacts {
@@ -292,12 +303,13 @@ describe("loadRecentStats", () => {
   afterEach(() => {
     riot.getMatchIds.mockReset();
     riot.getMatch.mockReset();
+    cacheWrites.length = 0;
   });
 
-  it("pede só partidas ranqueadas da fila e deixa de fora a que falha", async () => {
+  it("pede só partidas ranqueadas da fila e deixa de fora o 404", async () => {
     riot.getMatchIds.mockResolvedValue(["BR1_1", "BR1_2"]);
     riot.getMatch.mockImplementation(async ({ matchId }: { matchId: string }) => {
-      if (matchId === "BR1_2") throw new Error("falhou");
+      if (matchId === "BR1_2") throw new RiotApiError(404, "/lol/match/v5/matches/BR1_2");
       return matchFixture(matchId, "p1", 5);
     });
 
@@ -308,13 +320,37 @@ describe("loadRecentStats", () => {
     );
     expect(stats.games).toBe(1);
     expect(stats.teammates).toEqual({ ally: 1 });
+    expect(cacheWrites).toEqual(["live-stats:v2:br1:p1:440"]);
+  });
+
+  it("deixa de fora a partida com resposta fora do formato", async () => {
+    riot.getMatchIds.mockResolvedValue(["BR1_1", "BR1_2"]);
+    riot.getMatch.mockImplementation(async ({ matchId }: { matchId: string }) => {
+      if (matchId === "BR1_2") throw new RiotResponseError("/m", "campo ausente");
+      return matchFixture(matchId, "p1", 5);
+    });
+
+    const stats = await loadRecentStats("br1", "p1", 420);
+    expect(stats.games).toBe(1);
+  });
+
+  it("429 numa partida derruba as estatísticas e não grava amostra incompleta", async () => {
+    riot.getMatchIds.mockResolvedValue(["BR1_1", "BR1_2", "BR1_3", "BR1_4", "BR1_5"]);
+    riot.getMatch.mockImplementation(async ({ matchId }: { matchId: string }) => {
+      if (matchId === "BR1_1") return matchFixture(matchId, "p1", 5);
+      throw new RiotApiError(429, `/lol/match/v5/matches/${matchId}`);
+    });
+
+    await expect(loadRecentStats("br1", "p1", 420)).rejects.toMatchObject({ status: 429 });
+    expect(cacheWrites).toEqual([]);
   });
 
   it("falha quando nenhuma partida carrega, para o erro não virar cache", async () => {
     riot.getMatchIds.mockResolvedValue(["BR1_1"]);
-    riot.getMatch.mockRejectedValue(new Error("falhou"));
+    riot.getMatch.mockRejectedValue(new RiotApiError(503, "/m"));
 
-    await expect(loadRecentStats("br1", "p1", 420)).rejects.toThrow();
+    await expect(loadRecentStats("br1", "p1", 420)).rejects.toMatchObject({ status: 503 });
+    expect(cacheWrites).toEqual([]);
   });
 
   it("jogador sem partidas ranqueadas recentes tem zero jogos", async () => {

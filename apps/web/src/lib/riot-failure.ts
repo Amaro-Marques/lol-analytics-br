@@ -1,4 +1,5 @@
 import { RiotApiError, RiotNetworkError } from "@lol/riot/errors";
+import { VisitorLimitError, visitorWaitMinutes } from "./visitor-cap";
 
 /** O que a página mostra quando a Riot não devolve o que foi pedido. */
 export interface RiotFailure {
@@ -11,6 +12,13 @@ export interface RiotFailure {
  * "não encontrado". O texto diz o que fazer em seguida.
  */
 export function riotFailure(error: unknown): RiotFailure {
+  if (error instanceof VisitorLimitError) {
+    const minutes = visitorWaitMinutes(error.retryAfterMs);
+    return {
+      title: "Muitas buscas em pouco tempo",
+      detail: `Espere cerca de ${minutes} min e tente de novo. Perfis vistos há pouco continuam abrindo.`,
+    };
+  }
   if (error instanceof RiotApiError && error.status === 429) {
     return {
       title: "Muitas consultas agora",

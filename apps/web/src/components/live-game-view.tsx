@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { RiotBusyError } from "@lol/riot/errors";
 import type { RegionId } from "@lol/shared/regions";
 import {
   loadLatestChampionIndex,
@@ -9,7 +10,7 @@ import {
   type ChampionInfo,
   type IconInfo,
 } from "@/lib/ddragon";
-import { POSITION_LABELS, eloLabel, formatCompact, formatDecimal } from "@/lib/labels";
+import { POSITION_LABELS, eloLabel } from "@/lib/labels";
 import {
   findLiveGame,
   isLiveStatsEnabled,
@@ -25,15 +26,15 @@ import {
   type LiveParticipant,
   type LiveSlot,
   type LiveTeam,
-  type MasteryEntry,
-  type PlayerStats,
   type RankKind,
 } from "@/lib/live-game";
 import { averageRank, damageProfile, playerTags, type Ally } from "@/lib/live-insights";
 import { formatPercent } from "@/lib/meta-view";
 import type { RankedSummary, RiotIdParts } from "@/lib/profile";
+import { riotFailure } from "@/lib/riot-failure";
 import { GameClock } from "./game-clock";
-import { ResultsStrip, TagList } from "./player-tags";
+import { TagList } from "./player-tags";
+import { bothInsightsUnavailable, CombinedInsightsUnavailable, RecentLine } from "./recent-line";
 import { TEAM_STYLE, TIER_FILL, TIER_TEXT, TONE_CHIP } from "./status-style";
 import { focusRing, linkClass, panelClass, sectionTitleClass } from "./ui";
 import { WinRateBar } from "./win-rate-bar";
@@ -100,6 +101,10 @@ export async function LiveGameView({ region, puuid, profileHref }: LiveGameViewP
     game = await findLiveGame(region, puuid);
   } catch (error) {
     console.error("Falha ao buscar a partida ao vivo", { region, error });
+    if (error instanceof RiotBusyError) {
+      const failure = riotFailure(error);
+      return <LiveGameUnavailable title={failure.title} detail={failure.detail} />;
+    }
     return <LiveGameUnavailable />;
   }
   if (game === null) return <NotInGame profileHref={profileHref} />;
@@ -460,6 +465,7 @@ function PlayerCardShell({
             {riotId ? (
               <Link
                 href={`/invocador/${context.region}/${encodeURIComponent(riotId.gameName)}/${encodeURIComponent(riotId.tagLine)}`}
+                prefetch={false}
                 className={`block truncate rounded-sm font-semibold text-parchment hover:text-gold-soft ${focusRing}`}
                 translate="no"
               >
@@ -621,8 +627,10 @@ async function PlayerInsights({
   }
   const stats = statsResult.status === "fulfilled" ? statsResult.value : null;
   const masteries = masteriesResult.status === "fulfilled" ? masteriesResult.value : null;
-  if (stats === null && masteries === null) {
-    return <p className="mt-2.5 text-xs text-mist">Estatísticas indisponíveis agora.</p>;
+  const statsUnavailable = statsResult.status === "rejected";
+  const masteryUnavailable = masteriesResult.status === "rejected";
+  if (bothInsightsUnavailable(statsUnavailable, masteryUnavailable)) {
+    return <CombinedInsightsUnavailable />;
   }
 
   const { champions } = context.data;
@@ -642,48 +650,13 @@ async function PlayerInsights({
   return (
     <>
       {tags.length > 0 ? <TagList tags={tags} /> : null}
-      <RecentLine stats={stats} mastery={mastery} />
+      <RecentLine
+        stats={stats}
+        mastery={mastery}
+        statsUnavailable={statsUnavailable}
+        masteryUnavailable={masteryUnavailable}
+      />
     </>
-  );
-}
-
-function RecentLine({
-  stats,
-  mastery,
-}: {
-  readonly stats: PlayerStats | null;
-  readonly mastery: MasteryEntry | null;
-}) {
-  const items: ReactNode[] = [];
-  if (stats !== null && stats.games > 0) {
-    items.push(<ResultsStrip key="results" results={stats.results} />);
-    if (stats.average) {
-      items.push(
-        <span key="kda">
-          KDA {formatDecimal(stats.average.kills)}/{formatDecimal(stats.average.deaths)}/
-          {formatDecimal(stats.average.assists)}
-        </span>,
-      );
-    }
-    if (stats.csPerMinute !== null) {
-      items.push(<span key="cs">{formatDecimal(stats.csPerMinute)} farm/min</span>);
-    }
-  } else if (stats !== null) {
-    items.push(<span key="none">Sem ranqueadas recentes nesta fila</span>);
-  }
-  if (mastery !== null) {
-    items.push(
-      <span key="mastery">
-        Maestria {mastery.level} ({formatCompact(mastery.points)} pts)
-      </span>,
-    );
-  }
-  if (items.length === 0) return null;
-
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mist tabular-nums">
-      {items}
-    </div>
   );
 }
 
@@ -736,20 +709,26 @@ function NotInGame({ profileHref }: { readonly profileHref: string }) {
       <p className="mt-1 text-sm text-mist">
         A consulta fica guardada por 30 segundos. Atualize a página depois que a partida começar.
       </p>
-      <Link href={profileHref} className={`mt-5 inline-block ${linkClass}`}>
+      <Link href={profileHref} prefetch={false} className={`mt-5 inline-block ${linkClass}`}>
         Ver perfil
       </Link>
     </section>
   );
 }
 
-function LiveGameUnavailable() {
+function LiveGameUnavailable({
+  title = "Partida indisponível",
+  detail = "A Riot não respondeu agora. Tente de novo em alguns minutos.",
+}: {
+  readonly title?: string;
+  readonly detail?: string;
+}) {
   return (
     <section aria-labelledby="partida-indisponivel" className={`${panelClass} p-6`}>
       <h2 id="partida-indisponivel" className={sectionTitleClass}>
-        Partida indisponível
+        {title}
       </h2>
-      <p className="mt-3 text-mist">A Riot não respondeu agora. Tente de novo em alguns minutos.</p>
+      <p className="mt-3 text-mist">{detail}</p>
     </section>
   );
 }

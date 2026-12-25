@@ -194,6 +194,25 @@ export function claimInterval(key: string, seconds: number): Promise<IntervalCla
 const LIMITER_COMMAND_TIMEOUT_MS = 500;
 
 /**
+ * EVAL do teto por visitante. Null quando o Redis não responde: sem teto por visitante.
+ */
+export async function evalVisitorScript(
+  script: string,
+  keys: readonly string[],
+  args: readonly string[],
+): Promise<readonly unknown[] | null> {
+  const redis = await readyRedis();
+  if (redis === null) return null;
+  try {
+    const result = await redis.eval(script, keys.length, ...keys, ...args);
+    return Array.isArray(result) ? result : null;
+  } catch (error) {
+    console.warn("Redis indisponível no teto por visitante", { error });
+    return null;
+  }
+}
+
+/**
  * EVAL do limiter da Riot, na mesma conexão do cache. Rejeita se o Redis não responder em 500 ms,
  * para o site cair no limite local conservador.
  */

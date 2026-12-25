@@ -14,7 +14,11 @@ vi.mock("./riot", () => {
   const forbidden = () => {
     throw new Error("a Riot não deveria ser chamada");
   };
-  return { getRiotClient: forbidden, getVisitRiotClient: forbidden };
+  return {
+    getVisitRiotClient: forbidden,
+    getLiveRiotClient: forbidden,
+    getLiveBulkRiotClient: forbidden,
+  };
 });
 
 function stubIngestRegions(regions: string): void {

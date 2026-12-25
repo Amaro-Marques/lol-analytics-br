@@ -118,7 +118,7 @@ async function LiveGameContent({
             <span className="text-mist">#{account.riotId.tagLine}</span>
           </h1>
         </div>
-        <Link href={profileHref} className={linkClass}>
+        <Link href={profileHref} prefetch={false} className={linkClass}>
           Ver perfil
         </Link>
       </header>
