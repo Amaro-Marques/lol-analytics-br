@@ -219,4 +219,89 @@ describe("RedisRateLimiter fila local", () => {
     await ingestB;
     expect(order[0]).toBe("user");
   });
+
+  it("user-bulk sem prazo não fica preso depois de rejeitar users com prazo", async () => {
+    let calls = 0;
+    const store: LimiterStore = {
+      run: async (_script, _keys, args) => {
+        calls += 1;
+        if (Date.now() >= 60_000) {
+          const want = Number(args[4] ?? "1");
+          return reply(want, 0);
+        }
+        return reply(0, 60_000 - Date.now());
+      },
+    };
+    const limiter = new RedisRateLimiter({
+      store,
+      namespace: "fila",
+      clock: () => Date.now(),
+    });
+
+    const live = limiter.acquire({
+      region: "br1",
+      method: SUMMONER,
+      priority: "user-bulk",
+    });
+    const profile = limiter.acquire({
+      region: "br1",
+      method: SUMMONER,
+      priority: "user",
+      maxWaitMs: 8_000,
+    });
+    const profileRejected = expect(profile).rejects.toBeInstanceOf(RiotBusyError);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const later = limiter.acquire({
+      region: "br1",
+      method: SUMMONER,
+      priority: "user",
+      maxWaitMs: 8_000,
+    });
+    const laterRejected = expect(later).rejects.toBeInstanceOf(RiotBusyError);
+
+    await profileRejected;
+    await laterRejected;
+
+    let liveSettled = false;
+    void live.then(() => {
+      liveSettled = true;
+    });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(liveSettled).toBe(true);
+    await live;
+    expect(calls).toBeGreaterThan(1);
+  });
+
+  it("observe de janela nova acorda quem esperava o waitMs antigo", async () => {
+    let calls = 0;
+    let granted = false;
+    const store: LimiterStore = {
+      run: async (_script, _keys, args) => {
+        calls += 1;
+        if (args[0] === "observe_app" || args[0] === "observe_method") return "ok";
+        if (granted) return reply(Number(args[4] ?? "1"), 0);
+        return reply(0, 100_000);
+      },
+    };
+    const limiter = new RedisRateLimiter({
+      store,
+      namespace: "fila",
+      clock: () => Date.now(),
+    });
+
+    const pending = limiter.acquire({
+      region: "br1",
+      method: SUMMONER,
+      priority: "user",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toBe(1);
+
+    granted = true;
+    await limiter.observeAppLimit("p:br1", [{ limit: 40, seconds: 1 }]);
+    await vi.advanceTimersByTimeAsync(0);
+    await pending;
+    expect(calls).toBeGreaterThan(1);
+  });
 });

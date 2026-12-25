@@ -336,6 +336,7 @@ export class RedisRateLimiter implements RateLimiter {
       this.markObserved(`app:${scope}`, windows);
       this.clearNotBefore(scope);
       this.noteSuccess();
+      void this.pump();
     } catch (error) {
       this.noteOutage(error);
       if (this.fallback !== undefined) await this.fallback.observeAppLimit(scope, windows);
@@ -358,6 +359,7 @@ export class RedisRateLimiter implements RateLimiter {
       this.markObserved(key, windows);
       this.clearNotBefore(scope, method);
       this.noteSuccess();
+      void this.pump();
     } catch (error) {
       this.noteOutage(error);
       if (this.fallback !== undefined) {
@@ -487,6 +489,18 @@ export class RedisRateLimiter implements RateLimiter {
         );
 
         const now = this.localNow();
+        if (!this.usingFallback()) {
+          for (const candidate of [...this.waiters]) {
+            const scope = bucketScope(candidate.region, candidate.method);
+            const readyAt = this.groupReadyAt(scope, candidate.method, candidate.priority);
+            if (candidate.deadline !== undefined && readyAt > now && readyAt > candidate.deadline) {
+              this.waiters.splice(this.waiters.indexOf(candidate), 1);
+              candidate.reject(new RiotBusyError());
+            }
+          }
+        }
+
+        wakeIn = Number.POSITIVE_INFINITY;
         let waiter: Waiter | undefined;
         for (const candidate of this.waiters) {
           if (this.usingFallback()) {
@@ -496,12 +510,6 @@ export class RedisRateLimiter implements RateLimiter {
           const scope = bucketScope(candidate.region, candidate.method);
           const readyAt = this.groupReadyAt(scope, candidate.method, candidate.priority);
           if (readyAt > now) {
-            if (candidate.deadline !== undefined && readyAt > candidate.deadline) {
-              this.waiters.splice(this.waiters.indexOf(candidate), 1);
-              candidate.reject(new RiotBusyError());
-              waiter = undefined;
-              break;
-            }
             wakeIn = Math.min(
               wakeIn,
               readyAt - now + Math.floor(Math.random() * (WAIT_JITTER_MS + 1)),
@@ -511,16 +519,7 @@ export class RedisRateLimiter implements RateLimiter {
           waiter = candidate;
           break;
         }
-        if (waiter === undefined) {
-          if (this.waiters.length === 0) break;
-          const stillReady = this.waiters.some((item) => {
-            if (this.usingFallback()) return true;
-            const scope = bucketScope(item.region, item.method);
-            return this.groupReadyAt(scope, item.method, item.priority) <= this.localNow();
-          });
-          if (stillReady) continue;
-          break;
-        }
+        if (waiter === undefined) break;
 
         if (this.usingFallback()) {
           this.waiters.splice(this.waiters.indexOf(waiter), 1);
@@ -617,12 +616,23 @@ export class RedisRateLimiter implements RateLimiter {
       this.pumping = false;
       if (this.waiters.length > 0 && this.timer === undefined) {
         const now = this.localNow();
-        const canRun = this.waiters.some((item) => {
-          if (this.usingFallback()) return true;
+        let nextWake = Number.POSITIVE_INFINITY;
+        let canRun = false;
+        for (const item of this.waiters) {
+          if (this.usingFallback()) {
+            canRun = true;
+            break;
+          }
           const scope = bucketScope(item.region, item.method);
-          return this.groupReadyAt(scope, item.method, item.priority) <= now;
-        });
+          const readyAt = this.groupReadyAt(scope, item.method, item.priority);
+          if (readyAt <= now) {
+            canRun = true;
+            break;
+          }
+          nextWake = Math.min(nextWake, readyAt - now);
+        }
         if (canRun) queueMicrotask(() => void this.pump());
+        else if (Number.isFinite(nextWake)) this.arm(nextWake);
       }
     }
   }
