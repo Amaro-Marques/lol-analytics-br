@@ -1,8 +1,38 @@
+import type * as Aggregation from "@lol/db/aggregation";
 import { championBuildOptions, championRoleStats } from "@lol/db/schema";
-import { type MatchInsert, type ParticipantInsert, saveMatch } from "@lol/db/ingestion";
+import {
+  AGGREGATE_KIND,
+  clearAggregateCursors,
+  getIngestionCursor,
+  type MatchInsert,
+  type ParticipantInsert,
+  saveMatch,
+  setIngestionCursor,
+} from "@lol/db/ingestion";
 import { createTestDatabase } from "@lol/db/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { aggregateRegion } from "./aggregate";
+
+const replaceCalls = vi.hoisted(() => ({ role: 0, build: 0 }));
+
+vi.mock("@lol/db/aggregation", async (importOriginal) => {
+  const actual = (await importOriginal()) as typeof Aggregation;
+  return {
+    ...actual,
+    replaceChampionRoleStats: (
+      ...args: Parameters<typeof actual.replaceChampionRoleStats>
+    ): ReturnType<typeof actual.replaceChampionRoleStats> => {
+      replaceCalls.role += 1;
+      return actual.replaceChampionRoleStats(...args);
+    },
+    replaceChampionBuildOptions: (
+      ...args: Parameters<typeof actual.replaceChampionBuildOptions>
+    ): ReturnType<typeof actual.replaceChampionBuildOptions> => {
+      replaceCalls.build += 1;
+      return actual.replaceChampionBuildOptions(...args);
+    },
+  };
+});
 
 const ITEM_GROUPS = { completed: [3078, 6333], boots: [3047] };
 const ITEMS = async () => ITEM_GROUPS;
@@ -136,7 +166,119 @@ describe("aggregateRegion", () => {
     const result = await aggregateRegion(db, "euw1", 2, ITEMS);
 
     expect(result.patches).toEqual([]);
+    expect(result.skipped).toEqual([]);
     expect(await db.select().from(championRoleStats)).toHaveLength(before.length);
+  });
+
+  it("na segunda rodada sem partida nova não chama nenhum replace e lista os patches pulados", async () => {
+    const db = await seededDatabase();
+    await aggregateRegion(db, "br1", 2, ITEMS);
+    replaceCalls.role = 0;
+    replaceCalls.build = 0;
+
+    const result = await aggregateRegion(db, "br1", 2, ITEMS);
+
+    expect(replaceCalls.role).toBe(0);
+    expect(replaceCalls.build).toBe(0);
+    expect(result.patches).toEqual([]);
+    expect([...result.skipped].sort()).toEqual(["16.22", "16.23"]);
+  });
+
+  it("partida nova só recalcula o patch dela", async () => {
+    const db = await seededDatabase();
+    await aggregateRegion(db, "br1", 2, ITEMS);
+    await saveMatch(db, matchRow("BR1_5", "16.23"), [
+      participant("BR1_5", "p7", 103, "MIDDLE", true, "16.23"),
+    ]);
+    replaceCalls.role = 0;
+    replaceCalls.build = 0;
+
+    const result = await aggregateRegion(db, "br1", 2, ITEMS);
+
+    expect(result.patches.map((item) => item.patch)).toEqual(["16.23"]);
+    expect(result.skipped).toEqual(["16.22"]);
+    expect(replaceCalls.role).toBe(1);
+    expect(replaceCalls.build).toBe(1);
+    const ahri = (await db.select().from(championRoleStats)).find(
+      (row) => row.patch === "16.23" && row.championId === 103,
+    );
+    expect(ahri?.games).toBe(4);
+  });
+
+  it("mudança da amostra mínima recalcula mesmo sem partida nova", async () => {
+    const db = await seededDatabase();
+    await aggregateRegion(db, "br1", 2, ITEMS);
+    replaceCalls.role = 0;
+
+    const result = await aggregateRegion(db, "br1", 4, ITEMS);
+
+    expect(result.skipped).toEqual([]);
+    expect(result.patches.map((item) => item.patch).sort()).toEqual(["16.22", "16.23"]);
+    expect(replaceCalls.role).toBe(2);
+    const ahri = (await db.select().from(championRoleStats)).find(
+      (row) => row.patch === "16.23" && row.championId === 103,
+    );
+    expect(ahri?.wilsonLower).toBeNull();
+  });
+
+  it("mudança da versão da agregação recalcula mesmo sem partida nova", async () => {
+    const db = await seededDatabase();
+    await aggregateRegion(db, "br1", 2, ITEMS);
+    const stored = await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23");
+    expect(stored).toMatch(/^v1\|2\|/);
+    if (stored === null) throw new Error("marco da agregação ausente");
+    await setIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23", stored.replace(/^v1\|/, "v0|"));
+    replaceCalls.role = 0;
+
+    const result = await aggregateRegion(db, "br1", 2, ITEMS);
+
+    expect(result.patches.map((item) => item.patch)).toEqual(["16.23"]);
+    expect(result.skipped).toEqual(["16.22"]);
+    expect(replaceCalls.role).toBe(1);
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23")).toMatch(/^v1\|2\|/);
+  });
+
+  it("depois do backfill de habilidades a agregação recalcula o patch", async () => {
+    const db = await seededDatabase();
+    await aggregateRegion(db, "br1", 2, ITEMS);
+    await clearAggregateCursors(db, "br1");
+    replaceCalls.role = 0;
+
+    const result = await aggregateRegion(db, "br1", 2, ITEMS);
+
+    expect(result.skipped).toEqual([]);
+    expect(result.patches.map((item) => item.patch).sort()).toEqual(["16.22", "16.23"]);
+    expect(replaceCalls.role).toBe(2);
+  });
+
+  it("partida gravada entre a leitura do marco e a contagem não se perde", async () => {
+    const db = await seededDatabase();
+    let inserted = false;
+
+    const first = await aggregateRegion(db, "br1", 2, ITEMS, {
+      beforeCount: async (patch) => {
+        if (patch !== "16.23" || inserted) return;
+        inserted = true;
+        await saveMatch(db, matchRow("BR1_RACE", "16.23"), [
+          participant("BR1_RACE", "p-race", 103, "MIDDLE", true, "16.23"),
+        ]);
+      },
+    });
+
+    expect(first.patches.map((item) => item.patch).sort()).toEqual(["16.22", "16.23"]);
+    const markAfterRace = await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23");
+    // O marco guarda a impressão lida antes da partida nova: 3 partidas no 16.23, não 4.
+    expect(markAfterRace).toMatch(/^v1\|2\|3\|/);
+
+    const second = await aggregateRegion(db, "br1", 2, ITEMS);
+
+    expect(second.skipped).toEqual(["16.22"]);
+    expect(second.patches.map((item) => item.patch)).toEqual(["16.23"]);
+    const ahri = (await db.select().from(championRoleStats)).find(
+      (row) => row.patch === "16.23" && row.championId === 103,
+    );
+    expect(ahri?.games).toBe(4);
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23")).toMatch(/^v1\|2\|4\|/);
   });
 });
 
@@ -163,10 +305,29 @@ describe("aggregateRegion: builds", () => {
     await aggregateRegion(db, "br1", 2, ITEMS);
     const before = await db.select().from(championBuildOptions);
     expect(before.length).toBeGreaterThan(0);
+    // Sem isto o marco igual pularia o patch e o teste não exercitaria a falha do Data Dragon.
+    await clearAggregateCursors(db, "br1");
 
     const result = await aggregateRegion(db, "br1", 2, async () => null);
 
     expect(await db.select().from(championBuildOptions)).toHaveLength(before.length);
     expect(result.patches.every((item) => item.buildOptions === null)).toBe(true);
+  });
+
+  it("não grava o marco quando o Data Dragon falha, e a rodada seguinte tenta de novo", async () => {
+    const db = await seededDatabase();
+
+    const down = await aggregateRegion(db, "br1", 2, async () => null);
+
+    expect(down.patches.every((item) => item.buildOptions === null)).toBe(true);
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23")).toBeNull();
+    expect(await db.select().from(championBuildOptions)).toHaveLength(0);
+
+    const retry = await aggregateRegion(db, "br1", 2, ITEMS);
+
+    expect(retry.skipped).toEqual([]);
+    expect(retry.patches.every((item) => item.buildOptions !== null)).toBe(true);
+    expect((await db.select().from(championBuildOptions)).length).toBeGreaterThan(0);
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23")).toMatch(/^v1\|2\|/);
   });
 });

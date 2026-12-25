@@ -2,7 +2,7 @@
  * Consultas da ingestão. Todas são idempotentes: rodar de novo o mesmo trabalho não duplica
  * partidas, participantes, jogadores nem ranks.
  */
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type * as schema from "./schema";
 import { ingestionState, matchParticipants, matches, playerRanks, players } from "./schema";
@@ -17,6 +17,16 @@ export type RankInsert = typeof playerRanks.$inferInsert;
 
 /** Tipo de trabalho registrado em `ingestion_state` para a última coleta de ids de um jogador. */
 export const MATCH_IDS_KIND = "match_ids";
+
+/** Marco da agregação de um patch. O escopo é o próprio patch. */
+export const AGGREGATE_KIND = "aggregate";
+
+/**
+ * Marco de um patch cujas partidas brutas já foram limpas (H4b). O backfill de habilidades não
+ * zera esse cursor: a limpeza ainda pode estar no meio, e recalcular sobre dados pela metade
+ * apagaria a estatística boa.
+ */
+export const PURGED_AGGREGATE_CURSOR = "purged";
 
 /**
  * Cadastra jogadores. Se o puuid já existe, mantém a menor profundidade: um jogador semente
@@ -204,4 +214,60 @@ export async function markFetched(
       target: [ingestionState.region, ingestionState.kind, ingestionState.scope],
       set: { updatedAt: at },
     });
+}
+
+/** Cursor gravado para a região/escopo, ou `null` se a linha não existe ou o cursor está vazio. */
+export async function getIngestionCursor(
+  db: Database,
+  region: string,
+  kind: string,
+  scope: string,
+): Promise<string | null> {
+  const rows = await db
+    .select({ cursor: ingestionState.cursor })
+    .from(ingestionState)
+    .where(
+      and(
+        eq(ingestionState.region, region),
+        eq(ingestionState.kind, kind),
+        eq(ingestionState.scope, scope),
+      ),
+    )
+    .limit(1);
+  const cursor = rows[0]?.cursor;
+  return cursor === undefined || cursor === null || cursor === "" ? null : cursor;
+}
+
+/** Grava o cursor da região/escopo, criando a linha se ainda não existir. */
+export async function setIngestionCursor(
+  db: Database,
+  region: string,
+  kind: string,
+  scope: string,
+  cursor: string,
+): Promise<void> {
+  await db
+    .insert(ingestionState)
+    .values({ region, kind, scope, cursor, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: [ingestionState.region, ingestionState.kind, ingestionState.scope],
+      set: { cursor, updatedAt: new Date() },
+    });
+}
+
+/**
+ * Zera o marco de agregação de cada patch da região, para a próxima rodada recalcular. Não mexe
+ * em marco `purged`: a limpeza de partidas (H4b) ainda pode estar no meio.
+ */
+export async function clearAggregateCursors(db: Database, region: string): Promise<void> {
+  await db
+    .update(ingestionState)
+    .set({ cursor: "" })
+    .where(
+      and(
+        eq(ingestionState.region, region),
+        eq(ingestionState.kind, AGGREGATE_KIND),
+        or(isNull(ingestionState.cursor), ne(ingestionState.cursor, PURGED_AGGREGATE_CURSOR)),
+      ),
+    );
 }

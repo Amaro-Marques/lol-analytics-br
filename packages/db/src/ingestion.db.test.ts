@@ -6,12 +6,17 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  AGGREGATE_KIND,
+  clearAggregateCursors,
   type Database,
   findExistingMatchIds,
   findMatchesWithoutSkillOrder,
+  getIngestionCursor,
   getLastFetchedAt,
   markFetched,
   MATCH_IDS_KIND,
+  PURGED_AGGREGATE_CURSOR,
+  setIngestionCursor,
   type PlayerInsert,
   saveMatch,
   saveSkillOrders,
@@ -253,5 +258,38 @@ describe("ingestion_state", () => {
     expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "puuid-antigo")).toBeNull();
     expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "puuid-antigo|0")).toEqual(at);
     expect(await getLastFetchedAt(db, "br1", "ladder_seed", "DIAMOND")).toEqual(at);
+  });
+
+  it("grava e lê o cursor da agregação, e trata cursor vazio como ausente", async () => {
+    const db = await createTestDb();
+
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23")).toBeNull();
+
+    await setIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23", "v1|100|3|2026-12-01");
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23")).toBe(
+      "v1|100|3|2026-12-01",
+    );
+
+    await setIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23", "");
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23")).toBeNull();
+  });
+
+  it("zera os marcos de agregação da região e preserva o marco purged", async () => {
+    const db = await createTestDb();
+    await setIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23", "v1|100|3|t");
+    await setIngestionCursor(db, "br1", AGGREGATE_KIND, "16.22", PURGED_AGGREGATE_CURSOR);
+    await setIngestionCursor(db, "kr", AGGREGATE_KIND, "16.23", "v1|100|1|t");
+    await markFetched(db, "br1", MATCH_IDS_KIND, "puuid-1", new Date("2026-12-05T10:00:00Z"));
+
+    await clearAggregateCursors(db, "br1");
+
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.23")).toBeNull();
+    expect(await getIngestionCursor(db, "br1", AGGREGATE_KIND, "16.22")).toBe(
+      PURGED_AGGREGATE_CURSOR,
+    );
+    expect(await getIngestionCursor(db, "kr", AGGREGATE_KIND, "16.23")).toBe("v1|100|1|t");
+    expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "puuid-1")).toEqual(
+      new Date("2026-12-05T10:00:00Z"),
+    );
   });
 });

@@ -1,5 +1,9 @@
 import { createDb } from "@lol/db/client";
-import { findMatchesWithoutSkillOrder, saveSkillOrders } from "@lol/db/ingestion";
+import {
+  clearAggregateCursors,
+  findMatchesWithoutSkillOrder,
+  saveSkillOrders,
+} from "@lol/db/ingestion";
 import { createRiotClient } from "@lol/riot/client";
 import { RiotApiError } from "@lol/riot/errors";
 import { parseServerEnv } from "@lol/shared/env";
@@ -57,6 +61,9 @@ async function main(): Promise<void> {
       };
       await Promise.all(Array.from({ length: CONCURRENCY }, work));
 
+      // A ordem de habilidades muda as builds sem alterar `ingested_at`. Sem zerar o marco, a
+      // agregação pularia o patch e as opções de habilidade ficariam velhas.
+      await clearAggregateCursors(db, region);
       logger.info({ region, total: matchIds.length, ...counts }, "Backfill concluído");
     }
   } finally {

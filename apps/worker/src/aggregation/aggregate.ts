@@ -2,13 +2,28 @@ import {
   countBuildOptions,
   countChampionRoles,
   countSkillOptions,
-  listPatches,
+  listPatchFingerprints,
+  type PatchFingerprint,
   replaceChampionBuildOptions,
   replaceChampionRoleStats,
 } from "@lol/db/aggregation";
-import type { Database } from "@lol/db/ingestion";
+import {
+  AGGREGATE_KIND,
+  getIngestionCursor,
+  setIngestionCursor,
+  type Database,
+} from "@lol/db/ingestion";
+import pino from "pino";
 import { buildChampionBuildOptions, buildChampionRoleStats } from "./build";
 import type { ItemGroupsLoader } from "./items";
+
+const logger = pino({ name: "aggregate", level: "info" });
+
+/**
+ * Sobe quando a fórmula ou a contagem da agregação mudar. Entra no marco de cada patch: um
+ * valor diferente faz a próxima rodada recalcular, mesmo sem partida nova.
+ */
+export const AGGREGATION_VERSION = 1;
 
 export interface AggregateResult {
   readonly patches: readonly {
@@ -17,11 +32,33 @@ export interface AggregateResult {
     /** Opções de build gravadas, ou null quando o patch ficou sem builds novas. */
     readonly buildOptions: number | null;
   }[];
+  /** Patches cujo marco já batia com a impressão digital: nada foi regravado. */
+  readonly skipped: readonly string[];
+}
+
+/** Ganchos só para testes. Produção não passa isto. */
+export interface AggregateHooks {
+  /** Roda depois de ler a impressão digital e antes de contar o patch. */
+  readonly beforeCount?: (patch: string) => Promise<void>;
+}
+
+/** Marco gravado em `ingestion_state.cursor` para um patch. */
+export function aggregationMark(
+  minSampleGames: number,
+  fingerprint: PatchFingerprint,
+  version: number = AGGREGATION_VERSION,
+): string {
+  return `v${version}|${minSampleGames}|${fingerprint.matchCount}|${fingerprint.maxIngestedAt}`;
 }
 
 /**
- * Recalcula as tabelas agregadas de todos os patches da região. Cada patch é substituído numa
+ * Recalcula as tabelas agregadas dos patches da região que mudaram. Cada patch é substituído numa
  * transação, então reexecutar a agregação não duplica linhas nem deixa um patch pela metade.
+ *
+ * A impressão digital (versão, amostra mínima, total de partidas e última ingestão) é lida antes
+ * de contar. Se o marco gravado for igual, o patch é pulado. O marco só é gravado no fim, e só
+ * quando o Data Dragon respondeu: assim uma partida que entra no meio, ou uma falha nas builds,
+ * faz a próxima rodada recalcular. Repetir é seguro; perder não é.
  *
  * As builds dependem dos itens do Data Dragon. Se ele não responder, as builds do patch ficam como
  * estavam (em vez de perder botas e itens) e a próxima agregação tenta de novo. A ordem de
@@ -32,11 +69,23 @@ export async function aggregateRegion(
   region: string,
   minSampleGames: number,
   itemGroups: ItemGroupsLoader,
+  hooks: AggregateHooks = {},
 ): Promise<AggregateResult> {
-  const patches = await listPatches(db, region);
+  const fingerprints = await listPatchFingerprints(db, region);
   const results: AggregateResult["patches"][number][] = [];
+  const skipped: string[] = [];
 
-  for (const patch of patches) {
+  for (const fingerprint of fingerprints) {
+    const { patch } = fingerprint;
+    const mark = aggregationMark(minSampleGames, fingerprint);
+    const stored = await getIngestionCursor(db, region, AGGREGATE_KIND, patch);
+    if (stored === mark) {
+      skipped.push(patch);
+      continue;
+    }
+
+    if (hooks.beforeCount !== undefined) await hooks.beforeCount(patch);
+
     const counts = await countChampionRoles(db, region, patch);
     const rows = buildChampionRoleStats({ region, patch, counts, minSampleGames });
     await replaceChampionRoleStats(db, region, patch, rows);
@@ -50,10 +99,17 @@ export async function aggregateRegion(
       ]);
       await replaceChampionBuildOptions(db, region, patch, options);
       buildOptions = options.length;
+      // Grava a impressão lida antes de contar, não uma leitura nova: partida que entrou no
+      // meio fica de fora do marco e a próxima rodada recalcula.
+      await setIngestionCursor(db, region, AGGREGATE_KIND, patch, mark);
     }
 
     results.push({ patch, rows: rows.length, buildOptions });
   }
 
-  return { patches: results };
+  if (skipped.length > 0) {
+    logger.info({ region, skipped }, "Patches sem mudança; agregação pulada");
+  }
+
+  return { patches: results, skipped };
 }
