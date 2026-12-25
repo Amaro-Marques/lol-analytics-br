@@ -10,8 +10,9 @@ function patchSamples(
   patch: string,
   ranked: number,
   overrides: Readonly<Record<string, number>> = {},
+  games = 1000,
 ): PatchSample[] {
-  return ROLES.map((role) => ({ patch, role, ranked: overrides[role] ?? ranked }));
+  return ROLES.map((role) => ({ patch, role, ranked: overrides[role] ?? ranked, games }));
 }
 
 describe("choosePatch", () => {
@@ -36,7 +37,7 @@ describe("choosePatch", () => {
     });
   });
 
-  it("sem nenhum pronto, usa o de mais campeões com amostra e, no empate, o mais novo", () => {
+  it("sem nenhum pronto, usa o de mais campeões com amostra, mesmo com menos jogos", () => {
     expect(choosePatch([...patchSamples("16.24", 3), ...patchSamples("16.25", 1)])).toEqual({
       patch: "16.24",
       pending: "16.25",
@@ -45,6 +46,19 @@ describe("choosePatch", () => {
       patch: "16.25",
       pending: null,
     });
+  });
+
+  it("com o mesmo número de campeões com amostra, usa o de mais jogos", () => {
+    const older = patchSamples("16.24", 0, {}, 300);
+    const newer = patchSamples("16.25", 0, {}, 2);
+
+    expect(choosePatch([...older, ...newer])).toEqual({ patch: "16.24", pending: "16.25" });
+    expect(
+      choosePatch([...patchSamples("16.24", 0, {}, 2), ...patchSamples("16.25", 0, {}, 300)]),
+    ).toEqual({ patch: "16.25", pending: null });
+  });
+
+  it("no empate de campeões com amostra e de jogos, usa o mais novo", () => {
     expect(choosePatch([...patchSamples("16.24", 0), ...patchSamples("16.25", 0)])).toEqual({
       patch: "16.25",
       pending: null,

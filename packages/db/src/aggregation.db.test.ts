@@ -4,7 +4,7 @@ import {
   countBuildOptions,
   countChampionRoles,
   countSkillOptions,
-  listPatches,
+  listPatchFingerprints,
   replaceChampionBuildOptions,
   replaceChampionRoleStats,
   SKILL_OPTION_LIMITS,
@@ -90,12 +90,19 @@ function statRow(
   };
 }
 
-describe("listPatches", () => {
-  it("lista os patches da região, sem repetir", async () => {
+describe("listPatchFingerprints", () => {
+  it("lista os patches da região com a contagem e a última ingestão, sem repetir", async () => {
     const db = await seed();
 
-    expect((await listPatches(db, "br1")).sort()).toEqual(["16.22", "16.23"]);
-    expect(await listPatches(db, "kr")).toEqual(["16.23"]);
+    const br1 = await listPatchFingerprints(db, "br1");
+    expect(br1.map((row) => row.patch).sort()).toEqual(["16.22", "16.23"]);
+    expect(br1.find((row) => row.patch === "16.23")).toMatchObject({ matchCount: 2 });
+    expect(br1.find((row) => row.patch === "16.22")).toMatchObject({ matchCount: 1 });
+    expect(br1.every((row) => row.maxIngestedAt.length > 0)).toBe(true);
+
+    const kr = await listPatchFingerprints(db, "kr");
+    expect(kr).toHaveLength(1);
+    expect(kr[0]).toMatchObject({ patch: "16.23", matchCount: 1 });
   });
 });
 

@@ -39,7 +39,7 @@ export interface PatchInUse {
 
 /**
  * Escolhe entre os dois patches mais novos: o mais novo que estiver pronto; se nenhum estiver, o
- * que tiver mais campeões com amostra, e no empate o mais novo. Sem linhas, null.
+ * que tiver mais campeões com amostra, depois mais jogos, e por fim o mais novo. Sem linhas, null.
  */
 export function choosePatch(samples: readonly PatchSample[]): PatchInUse | null {
   const candidates = [...new Set(samples.map((sample) => sample.patch))]
@@ -52,11 +52,15 @@ export function choosePatch(samples: readonly PatchSample[]): PatchInUse | null 
     samples.find((sample) => sample.patch === patch && sample.role === role)?.ranked ?? 0;
   const isReady = (patch: string) =>
     ROLES.every((role) => rankedIn(patch, role) >= MIN_RANKED_CHAMPIONS_PER_ROLE);
-  const totalRanked = (patch: string) =>
-    ROLES.reduce((sum, role) => sum + rankedIn(patch, role), 0);
+  const total = (patch: string, field: "ranked" | "games") =>
+    samples.reduce((sum, sample) => (sample.patch === patch ? sum + sample[field] : sum), 0);
+  // Positivo quando `a` tem mais amostra que `b`.
+  const compareSamples = (a: string, b: string) =>
+    total(a, "ranked") - total(b, "ranked") || total(a, "games") - total(b, "games");
+  // Os candidatos vão do mais novo ao mais antigo: no empate total, fica o primeiro.
   const patch =
     candidates.find(isReady) ??
-    candidates.reduce((best, other) => (totalRanked(other) > totalRanked(best) ? other : best));
+    candidates.reduce((best, other) => (compareSamples(other, best) > 0 ? other : best));
 
   return { patch, pending: patch === newest ? null : newest };
 }
