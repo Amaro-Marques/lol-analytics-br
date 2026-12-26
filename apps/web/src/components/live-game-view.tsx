@@ -135,7 +135,8 @@ export async function LiveGameView({ region, puuid, profileHref }: LiveGameViewP
       <GameSummary game={game} showsSoloRank={gameRank === null && context.rankKind !== null} />
 
       <div
-        className={`grid gap-4 ${teams.length > 1 ? "lg:grid-cols-2" : ""} ${
+        // `grid-cols-1` deixa a coluna encolher: sem ele, um nome largo alarga a página no celular.
+        className={`grid grid-cols-1 gap-4 ${teams.length > 1 ? "lg:grid-cols-2" : ""} ${
           aligned ? "lg:grid-rows-[auto_repeat(5,auto)]" : ""
         }`}
       >
@@ -241,8 +242,8 @@ function TeamPanel({
   return (
     <section
       aria-labelledby={headingId}
-      className={`${panelClass} flex flex-col gap-2 p-3 ${
-        aligned ? "lg:row-span-6 lg:grid lg:grid-rows-subgrid" : ""
+      className={`${panelClass} flex min-w-0 flex-col gap-2 p-3 ${
+        aligned ? "lg:row-span-6 lg:grid lg:grid-cols-1 lg:grid-rows-subgrid" : ""
       }`}
     >
       <header className="flex flex-col gap-2.5 px-1 pt-1 pb-1.5">

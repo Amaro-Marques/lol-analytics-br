@@ -36,7 +36,9 @@ interface TierTableProps {
   readonly hrefFor: (column: TierSort) => string;
 }
 
-const thClass = "px-3 py-2.5 font-medium whitespace-nowrap";
+const thClass = "px-3 font-medium whitespace-nowrap";
+/** Cabeçalhos sem link. Nos que ordenam, a altura vem do próprio link, que ocupa a célula. */
+const plainThClass = `${thClass} py-2.5`;
 
 /** Cabeçalho que ordena. # e Tier ficam de fora: os dois seguem a mesma ordem do piso. */
 function SortLink({
@@ -57,7 +59,8 @@ function SortLink({
     <Link
       href={href}
       scroll={false}
-      className={`inline-flex items-center gap-1 rounded-sm ${focusRing}`}
+      // O contorno de foco vai para dentro: a tabela rola e cortaria o que passa da borda.
+      className="-mx-1.5 inline-flex min-h-11 items-center gap-1 rounded-sm px-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold sm:min-h-9"
     >
       {children}
       <span aria-hidden="true" className={active ? "text-gold" : "text-mist"}>
@@ -116,7 +119,7 @@ export function TierTable({
         <caption className="sr-only">{tierListCaption(roleLabel, sort, dir, q)}</caption>
         <thead className="border-b border-line bg-raised/40 text-xs text-mist">
           <tr>
-            <th scope="col" className={`${thClass} w-12 text-left`}>
+            <th scope="col" className={`${plainThClass} w-12 text-left`}>
               #
             </th>
             <SortHeader
@@ -128,7 +131,7 @@ export function TierTable({
             >
               Campeão
             </SortHeader>
-            <th scope="col" className={`${thClass} w-14 text-center`}>
+            <th scope="col" className={`${plainThClass} w-14 text-center`}>
               Tier
             </th>
             <SortHeader
