@@ -6,13 +6,18 @@ import { TEAM_STYLE } from "@/components/status-style";
 import { mainClass, pageTitleClass, panelClass, sectionTitleClass } from "@/components/ui";
 import type { PlayerTag } from "@/lib/live-insights";
 import { isLiveGameEnabled, isLiveStatsEnabled } from "@/lib/live-game";
+import { NOT_FOUND_METADATA } from "@/lib/not-found-metadata";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Partida ao vivo | LoL Analytics BR",
-  description: "Veja os dois times da partida em andamento de um jogador.",
-};
+/** Desligada, a página é 404 e leva o título da 404, como a partida de um jogador. */
+export function generateMetadata(): Metadata {
+  if (!isLiveGameEnabled()) return NOT_FOUND_METADATA;
+  return {
+    title: "Partida ao vivo | LoL Analytics BR",
+    description: "Veja os dois times da partida em andamento de um jogador.",
+  };
+}
 
 /** Uma marca de cada cor, com os critérios reais da partida ao vivo. */
 const EXAMPLE_TAGS: readonly PlayerTag[] = [
