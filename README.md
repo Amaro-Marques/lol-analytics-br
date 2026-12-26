@@ -6,13 +6,13 @@ Site de analytics, estudo e consulta de builds meta para League of Legends, insp
 
 ## Status
 
-**Fases 0 a 6 mergeadas no `develop`:** ingestão, agregação por patch, site do meta, busca e perfil de invocador, e partida ao vivo. A partida ao vivo fica atrás de flags, desligadas por padrão. **Fase 7 (produção) em andamento:** o build de produção passa, e as páginas ganharam o novo visual, com tiers na tier list e builds, runas e ordem de habilidades na página de campeão. Faltam a hospedagem, a chave de produção da Riot e a medição de performance. As decisões técnicas estão em [docs/DECISIONS.md](docs/DECISIONS.md).
+**Fases 0 a 6 mergeadas no `develop`:** ingestão, agregação por patch, site do meta, busca e perfil de invocador, e partida ao vivo. A partida ao vivo fica atrás de flags, desligadas por padrão. **Fase 7 (produção) em andamento:** o site está no ar na Vercel, o build de produção passa e as páginas ganharam o novo visual, com tiers na tier list e builds, runas e ordem de habilidades na página de campeão. **O worker ainda não está hospedado:** sem ele, a coleta de partidas não roda sozinha. Também faltam a chave de produção da Riot e a medição de performance. As decisões técnicas estão em [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Requisitos
 
 - Node.js 22.9 ou superior (o [.nvmrc](.nvmrc) indica 22).
 - pnpm 12.26.0, fixado em `packageManager`. Instale com `corepack` ou diretamente.
-- Docker, para Postgres e Redis locais.
+- Docker, para Postgres 17 e Redis 7 locais ([docker-compose.yml](docker-compose.yml)).
 
 ## Setup local
 
@@ -31,6 +31,12 @@ pnpm install
 ```
 
 ```powershell
+pnpm --filter @lol/db db:migrate
+```
+
+O comando acima cria as tabelas no banco de `DATABASE_URL`, que está no `.env`. **Escreve no banco**: rode só contra o Postgres local do Docker ou um banco de teste.
+
+```powershell
 pnpm dev:web
 ```
 
@@ -46,16 +52,18 @@ Para trocar `INGEST_REGIONS` ou outra variável, basta reiniciar o site. Na Verc
 
 ## Comandos principais
 
-| Comando                                   | O que faz                                                                                                                                                                                                                            |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev:web`                            | Site em modo de desenvolvimento                                                                                                                                                                                                      |
-| `pnpm dev:worker`                         | Worker de ingestão: precisa de Redis e Postgres no ar                                                                                                                                                                                |
-| `pnpm build`                              | Build de produção do site                                                                                                                                                                                                            |
-| `pnpm check`                              | Formatação, lint, typecheck e testes                                                                                                                                                                                                 |
-| `pnpm test`                               | Testes unitários (Vitest)                                                                                                                                                                                                            |
-| `pnpm test:e2e`                           | Smoke E2E (Playwright). Exige Postgres e o build do site                                                                                                                                                                             |
-| `pnpm --filter @lol/db db:generate`       | Gera a migration Drizzle depois de mudar o schema                                                                                                                                                                                    |
-| `pnpm --filter @lol/worker purge:matches` | Simula a limpeza das partidas brutas dos patches antigos. Apagar exige `--apply --expect-matches=<total>`. Pare o worker antes de `--apply`. O Postgres reaproveita o espaço, mas o tamanho mostrado no Supabase pode não cair logo. |
+| Comando                                           | O que faz                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev:web`                                    | Site em modo de desenvolvimento                                                                                                                                                                                                                                                   |
+| `pnpm dev:worker`                                 | Worker de ingestão: precisa de Redis e Postgres no ar. **Escreve** partidas no banco de `DATABASE_URL` e chama a Riot.                                                                                                                                                            |
+| `pnpm build`                                      | Build de produção do site                                                                                                                                                                                                                                                         |
+| `pnpm check`                                      | Formatação, lint, typecheck e testes                                                                                                                                                                                                                                              |
+| `pnpm test`                                       | Testes do Vitest. Os projetos `redis` e `pg` só rodam com `REDIS_TEST_URL` e `PG_TEST_URL`; sem elas, são pulados com aviso.                                                                                                                                                      |
+| `pnpm test:e2e`                                   | Smoke E2E (Playwright). Exige o build do site (`pnpm build`), Postgres e Redis 6.0 ou superior, porque um teste usa `SET ... KEEPTTL` (o compose usa 7). **Apaga e grava** dados de teste em `E2E_DATABASE_URL` (padrão `lol_analytics_e2e`): use um banco descartável.           |
+| `pnpm --filter @lol/db db:generate`               | Gera a migration Drizzle depois de mudar o schema. Só grava arquivos em `packages/db/migrations`, não mexe no banco.                                                                                                                                                              |
+| `pnpm --filter @lol/db db:migrate`                | **Escreve no banco:** aplica as migrations no `DATABASE_URL`. Rode só contra o banco local ou um banco de teste.                                                                                                                                                                  |
+| `pnpm --filter @lol/worker backfill:skill-orders` | **Escreve no banco e chama a Riot:** preenche a ordem de habilidades das partidas que ainda não têm e zera as marcas de agregação da região, para a próxima agregação refazer as builds. Idempotente: se parar no meio, ou se uma agregação estiver rodando ao fim, rode de novo. |
+| `pnpm --filter @lol/worker purge:matches`         | Simula a limpeza das partidas brutas dos patches antigos. **Apaga no banco** só com `--apply --expect-matches=<total>`. Pare o worker antes de `--apply`. O Postgres reaproveita o espaço, mas o tamanho mostrado no Supabase pode não cair logo.                                 |
 
 ## Estrutura
 
@@ -77,13 +85,13 @@ docs/
 Todas estão documentadas em [.env.example](.env.example). São validadas com Zod no boot. Com um valor inválido, o boot mostra a lista de problemas e o site encerra com código 1.
 
 - `RIOT_API_KEY`: chave da Riot Developer Portal. Nunca commitar nem expor ao client.
-- `DATABASE_URL`: conexão de Postgres.
-- `REDIS_URL`: conexão de Redis. Ela guarda o cache do perfil e da partida ao vivo, guarda o intervalo do botão Atualizar, é a fila do worker (BullMQ, [apps/worker/src/index.ts](apps/worker/src/index.ts)) e guarda o limite compartilhado da Riot. O site e o worker precisam apontar o limite para o mesmo Redis. Obrigatória: sem ela, ou com um valor que não é URL, o site não sobe (decisões 005 e 035). Se o Redis cair depois que o site subiu:
+- `DATABASE_URL`: conexão de Postgres. Aceita protocolo `postgres:` ou `postgresql:`; outro protocolo faz o boot falhar.
+- `REDIS_URL`: conexão de Redis. Ela guarda o cache do perfil e da partida ao vivo, guarda o intervalo do botão Atualizar, é a fila do worker (BullMQ, [apps/worker/src/index.ts](apps/worker/src/index.ts)) e guarda o limite compartilhado da Riot. O site e o worker precisam apontar o limite para o mesmo Redis. Aceita protocolo `redis:` ou `rediss:` (use `rediss:`, com TLS, em produção). Obrigatória: sem ela, com URL inválida ou com outro protocolo, o site não sobe (decisões 005 e 035). Se o Redis cair depois que o site subiu:
   - a página do perfil segue: busca na Riot e guarda o perfil por 10 minutos no cache do Next, no lugar do Redis. Nada é gravado no Redis;
   - o botão Atualizar não chama a Riot e mostra "Atualização indisponível agora.", porque não consegue impor o intervalo de 2 minutos;
   - a partida ao vivo (com `LIVE_GAME_ENABLED=true`) não tem cache do Next: consulta a Riot direto;
   - enquanto a primeira conexão ainda está abrindo, a página espera no máximo 400 ms por ela. Depois que o Redis caiu, não espera (decisão 028).
-- `RIOT_LIMIT_REDIS_URL`: opcional, só o worker. Redis do limite da Riot. Ausente, o worker usa `REDIS_URL`. Serve quando a fila BullMQ fica num Redis e o site em outro: o limite tem de ser o mesmo Redis do site.
+- `RIOT_LIMIT_REDIS_URL`: opcional, só o worker. Redis do limite da Riot, com protocolo `redis:` ou `rediss:`. Ausente ou vazia, o worker usa `REDIS_URL`. Serve quando a fila BullMQ fica num Redis e o site em outro: o limite tem de ser o mesmo Redis do site.
 - `INGEST_REGIONS`: regiões ingeridas e servidas pelo site, separadas por vírgula. Padrão `br1`. Os ids vêm de [packages/shared/src/regions.ts](packages/shared/src/regions.ts). O cluster `sea` está desligado até o roteamento ser confirmado (decisões 004 e 031).
   - Espaços, maiúsculas e ids repetidos são normalizados: `" BR1, kr ,br1"` vira `br1,kr`.
   - A primeira região da lista é o padrão do `/meta` e dos formulários de busca. Ela também define o nome da região exibido na home, no `/meta`, na página de campeão e nos metadados: com `br1` aparece "Brasil"; com `kr,br1`, "Coreia do Sul".
@@ -113,5 +121,7 @@ Detalhes e motivos estão na [decisão 036](docs/DECISIONS.md).
 
 ## Qualidade
 
-- CI em [.github/workflows/ci.yml](.github/workflows/ci.yml): formatação, lint, typecheck, testes e build.
+- CI em [.github/workflows/ci.yml](.github/workflows/ci.yml), a cada push em `master` ou `develop` e em cada pull request, com dois jobs:
+  - `check`: formatação, lint, typecheck, testes (com Redis 7) e build do site sem segredos.
+  - `e2e`: teste do projeto `pg` (com Postgres 17 e Redis 7), build do site e smoke do Playwright.
 - TypeScript em modo `strict`, ESLint e Prettier na raiz.
