@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
 @theme {
+  /* A partir daqui a barra superior tem lugar para a marca por extenso e o nome da região. */
+  --breakpoint-bar: 56.25rem;
+
   /*
    * Superfícies frias em azul-noite, com o dourado do cliente como marca. As cores de status
    * (bom, ruim, neutro) e de time seguem o jogo: azul à esquerda, vermelho à direita.
