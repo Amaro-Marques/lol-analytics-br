@@ -1,7 +1,7 @@
 /**
  * Prazos do ao vivo: 8 s na conta e na partida ativa; 30 s nos detalhes, sem gravar a falha.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { store } = vi.hoisted(() => ({ store: new Map<string, string>() }));
 
@@ -54,6 +54,12 @@ async function after<T>(promise: Promise<T>, ms: number): Promise<T | "pendente"
 }
 
 describe("prazos do ao vivo", () => {
+  // A primeira carga transforma o grafo de `live-game` e leva segundos com a máquina ocupada.
+  // Aqui ela fica fora do tempo dos testes; `resetModules` só reavalia o que já está transformado.
+  beforeAll(async () => {
+    await Promise.all([import("./live-game"), import("./riot-failure")]);
+  }, 30_000);
+
   beforeEach(() => {
     vi.resetModules();
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });

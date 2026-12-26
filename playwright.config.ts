@@ -5,6 +5,8 @@ const databaseUrl =
 const riotMockPort = "4010";
 const riotBaseUrl = `http://127.0.0.1:${riotMockPort}`;
 const webPort = process.env.E2E_WEB_PORT ?? "3100";
+/** Só o que muda no celular. Os dois arquivos ficam fora do projeto de computador. */
+const mobileSpecs = /mobile(-layout)?\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -19,7 +21,20 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${webPort}`,
     trace: "on-first-retry",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", testIgnore: mobileSpecs, use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "celular",
+      testMatch: mobileSpecs,
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 360, height: 800 },
+        hasTouch: true,
+        // Liga o `<meta name="viewport">`, como no navegador do telefone.
+        isMobile: true,
+      },
+    },
+  ],
   webServer: {
     command: "node e2e/start-web.mjs",
     url: `http://127.0.0.1:${webPort}/api/health`,
