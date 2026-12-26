@@ -253,12 +253,39 @@ describe("atualização do perfil", () => {
       ["tipo errado", ["br1", ["Fulano"], "BR1"]],
       ["valor ausente", ["br1", "Fulano", undefined]],
     ])("recusa %s sem chamar a Riot", async (_name, [region, gameName, tagLine]) => {
-      await expect(refreshProfileAction(region, gameName, tagLine)).resolves.toMatchObject({
+      await expect(refreshProfileAction(region, gameName, tagLine)).resolves.toEqual({
         status: "failed",
+        message: "Não foi possível atualizar este perfil.",
       });
       expect(riotCalls()).toBe(0);
       expect(store.size).toBe(0);
       expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it("no sucesso grava o perfil e devolve o texto pronto", async () => {
+      await expect(refreshProfileAction("BR1", "Fulano", "BR1")).resolves.toEqual({
+        status: "updated",
+        message: "Dados atualizados.",
+        nextAtMs: Date.now() + 120_000,
+      });
+      expect(stored()).toMatchObject({ level: 100 });
+    });
+
+    it("com um erro inesperado não lança: avisa e registra sem o nome do jogador", async () => {
+      // Uma falha fora da busca na Riot, que já tem tratamento próprio.
+      vi.mocked(refresh).mockImplementationOnce(() => {
+        throw new TypeError("Fulano#BR1");
+      });
+
+      await expect(refreshProfileAction("br1", "Fulano", "BR1")).resolves.toEqual({
+        status: "failed",
+        message: "Atualização indisponível agora.",
+      });
+      expect(console.error).toHaveBeenCalledWith("Falha ao atualizar o perfil", {
+        region: "br1",
+        status: null,
+        error: "TypeError",
+      });
     });
 
     it("renderiza de novo só quando há dado novo no cache", async () => {

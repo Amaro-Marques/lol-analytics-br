@@ -1,7 +1,7 @@
 /**
  * Contrato do teto: dois visitantes na mesma busca, e o ao vivo com conta em cache ou fora.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { store, counts, visitor, riotCalls } = vi.hoisted(() => ({
   store: new Map<string, string>(),
@@ -62,6 +62,12 @@ const fetchMock = vi.fn(async (url: string): Promise<Response> => {
 });
 
 describe("contrato do teto por visitante", () => {
+  // A primeira carga transforma o grafo de `live-game` e leva segundos com a máquina ocupada.
+  // Aqui ela fica fora do tempo dos testes; `resetModules` só reavalia o que já está transformado.
+  beforeAll(async () => {
+    await Promise.all([import("./profile"), import("./live-game")]);
+  }, 30_000);
+
   beforeEach(() => {
     vi.resetModules();
     vi.stubEnv("RIOT_API_KEY", "RGAPI-test-key");

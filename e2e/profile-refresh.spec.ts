@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 
 interface TestRedis {
   get(key: string): Promise<string | null>;
@@ -59,4 +59,62 @@ test("o botão Atualizar respeita o intervalo e depois traz os dados novos", asy
     await redis.del(profileKey, lockKey);
     await redis.quit();
   }
+});
+
+/** Intercepta só o envio do botão: a server action é um POST com o cabeçalho `next-action`. */
+async function onRefreshPost(page: Page, handle: (route: Route) => Promise<void>): Promise<void> {
+  await page.route(
+    (url) => url.pathname === "/invocador/br1/E2E/BR1",
+    async (route) => {
+      const request = route.request();
+      if (request.method() === "POST" && request.headers()["next-action"] !== undefined) {
+        await handle(route);
+        return;
+      }
+      await route.fallback();
+    },
+  );
+}
+
+test("enquanto atualiza o botão espera, e o foco volta a ele no fim", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await onRefreshPost(page, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/invocador/br1/E2E/BR1");
+  await page.waitForLoadState("networkidle");
+
+  const button = page.locator("main header button[type=submit]");
+  await button.focus();
+  await page.keyboard.press("Enter");
+
+  await expect(button).toHaveText("Atualizando…");
+  await expect(button).toBeDisabled();
+  // Desabilitado, ele perde o foco: é isso que o fim da busca tem de desfazer.
+  await expect(button).not.toBeFocused();
+  release();
+
+  await expect(button).toHaveText("Atualizar");
+  await expect(button).toBeEnabled();
+  await expect(button).toBeFocused();
+});
+
+test("se o servidor não responde, avisa e mantém o perfil na tela", async ({ page }) => {
+  await onRefreshPost(page, (route) => route.abort());
+  await page.goto("/invocador/br1/E2E/BR1");
+  await page.waitForLoadState("networkidle");
+
+  const header = page.locator("main header");
+  const button = header.getByRole("button", { name: "Atualizar" });
+  await button.click();
+
+  await expect(header.getByRole("status")).toHaveText(
+    "Não foi possível atualizar. Os dados na tela continuam os de antes. Confira a conexão ou recarregue a página.",
+  );
+  await expect(header.getByText(/nível 42/)).toBeVisible();
+  await expect(button).toBeEnabled();
 });
