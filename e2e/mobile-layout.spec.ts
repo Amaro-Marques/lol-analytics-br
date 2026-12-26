@@ -50,6 +50,38 @@ test("a 360 px nenhuma tela rola de lado, nem o ao vivo com nome largo", async (
   await expectNoSidewaysScroll(page);
 });
 
+test("a 360 px o botão da barra não muda de largura ao buscar", async ({ page }) => {
+  await page.setViewportSize(phone);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === "/busca",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  await page.goto("/meta");
+
+  const field = page.locator("#busca-topo-riot-id");
+  const button = page.locator("form").filter({ has: field }).locator("button[type=submit]");
+  const widths = async () => [
+    (await field.boundingBox())?.width,
+    (await button.boundingBox())?.width,
+  ];
+  const idle = await widths();
+  await field.fill("E2E#BR1");
+  await field.press("Enter");
+
+  await expect(button).toHaveText("Buscando…");
+  expect(await widths()).toEqual(idle);
+  expect(await button.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  release();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("E2E");
+});
+
 for (const { label, viewport, minHeight } of [
   { label: "no celular têm 44 px", viewport: phone, minHeight: 44 },
   { label: "em tela maior têm ao menos 24 px", viewport: tablet, minHeight: 24 },
