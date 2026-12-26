@@ -9,6 +9,14 @@ import type { IngestJob } from "./jobs";
  * a fila, com `isPermanentError`.
  */
 export async function runIngestJob(deps: HandlerDeps, job: IngestJob): Promise<void> {
+  if (!deps.regions.has(job.data.region)) {
+    deps.log.warn(
+      { region: job.data.region, job: job.name },
+      "Região fora de INGEST_REGIONS; job ignorado",
+    );
+    return;
+  }
+
   switch (job.name) {
     case "seed":
       await handleSeed(deps, job.data.region);

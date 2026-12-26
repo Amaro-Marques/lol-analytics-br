@@ -22,8 +22,8 @@ const BACKOFF_MS = 5_000;
  */
 export const FAILED_KEEP_SECONDS = 15 * 60;
 
-export function createIngestQueue(connection: Redis): IngestQueue {
-  return new Queue<IngestJob, void, string>(INGEST_QUEUE, {
+export function createIngestQueue(connection: Redis, name = INGEST_QUEUE): IngestQueue {
+  return new Queue<IngestJob, void, string>(name, {
     connection,
     defaultJobOptions: {
       attempts: ATTEMPTS,
@@ -39,6 +39,50 @@ export function createEnqueue(queue: IngestQueue): (job: IngestJob) => Promise<v
   return async (job) => {
     await queue.add(job.name, job, { jobId: jobIdFor(job) });
   };
+}
+
+const ENQUEUE_CHUNK = 500;
+
+/**
+ * Enfileira vários passos. Lista vazia não chama a fila. Blocos de 500.
+ * jobId repetido, no mesmo lote ou já na fila, não duplica o trabalho.
+ */
+export function createEnqueueMany(
+  queue: IngestQueue,
+): (jobs: readonly IngestJob[]) => Promise<void> {
+  return async (jobs) => {
+    if (jobs.length === 0) return;
+    for (let index = 0; index < jobs.length; index += ENQUEUE_CHUNK) {
+      const group = jobs.slice(index, index + ENQUEUE_CHUNK);
+      await queue.addBulk(
+        group.map((job) => ({
+          name: job.name,
+          data: job,
+          opts: { jobId: jobIdFor(job) },
+        })),
+      );
+    }
+  };
+}
+
+const REGION_SCHEDULER = /^(seed|aggregate)-(.+)$/;
+
+/**
+ * Tira da fila os agendadores `seed-*` e `aggregate-*` de regiões que saíram de
+ * `INGEST_REGIONS`. Outros agendadores ficam. Cada fila tem um único conjunto de regiões.
+ */
+export async function removeWithdrawnRegionSchedulers(
+  queue: IngestQueue,
+  regions: ReadonlySet<string>,
+): Promise<void> {
+  const schedulers = await queue.getJobSchedulers();
+  for (const scheduler of schedulers) {
+    const match = REGION_SCHEDULER.exec(scheduler.key);
+    if (match === null) continue;
+    const region = match[2];
+    if (region === undefined || regions.has(region)) continue;
+    await queue.removeJobScheduler(scheduler.key);
+  }
 }
 
 /**
