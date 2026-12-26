@@ -1,3 +1,26 @@
+import { isLiveGameEnabled } from "./live-flag";
+import { getDefaultRegion, resolveServedRegion } from "./regions";
+import { parseRiotIdInput } from "./riot-id";
+
+/**
+ * Para onde a busca leva, ou `null` quando a página /busca precisa explicar o que faltou. É a mesma
+ * regra no proxy (307) e na página (reserva). O caminho começa sempre em /invocador/, então o
+ * redirecionamento não sai do site. Parâmetro repetido vale como ausente.
+ */
+export function searchDestination(params: URLSearchParams): string | null {
+  const single = (name: string) => {
+    const values = params.getAll(name);
+    return values.length === 1 ? (values[0] ?? "") : "";
+  };
+
+  const region = resolveServedRegion(single("region") || getDefaultRegion());
+  const riotId = parseRiotIdInput(single("riotId"));
+  if (region.status !== "served" || riotId === null) return null;
+
+  const profile = `/invocador/${region.region}/${encodeURIComponent(riotId.gameName)}/${encodeURIComponent(riotId.tagLine)}`;
+  return single("destino") === "ao-vivo" && isLiveGameEnabled() ? `${profile}/ao-vivo` : profile;
+}
+
 /** O que impediu a busca de seguir para o perfil ou para a partida ao vivo. */
 export interface SearchFailure {
   readonly title: string;
