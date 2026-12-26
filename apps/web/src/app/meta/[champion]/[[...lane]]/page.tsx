@@ -7,7 +7,13 @@ import { Suspense } from "react";
 import { type BuildHref, ChampionBuilds } from "@/components/champion-build";
 import { ChampionPageLoading } from "@/components/page-loading";
 import { PendingPatchNotice, RateBar, RoleTabs, TierBadge } from "@/components/meta-ui";
-import { linkClass, mainBaseClass, panelClass, sectionTitleClass } from "@/components/ui";
+import {
+  linkClass,
+  mainBaseClass,
+  panelClass,
+  sectionTitleClass,
+  textTargetClass,
+} from "@/components/ui";
 import {
   loadChampionAbilities,
   loadChampionIndex,
@@ -77,56 +83,75 @@ export async function generateMetadata({ params }: ChampionPageProps): Promise<M
 }
 
 export default async function ChampionPage({ params, searchParams }: ChampionPageProps) {
-  const { lane } = await params;
-  // Rota a mais, ou desconhecida, é 404 antes do esqueleto: não depende de banco.
+  const { champion: param, lane } = await params;
+  // Rota a mais, ou desconhecida, é 404: não depende de banco.
   if (lane !== undefined && lane.length > 1) notFound();
   const laneParam = lane?.[0];
   if (laneParam !== undefined && roleFromLane(laneParam) === undefined) notFound();
 
-  return (
-    <Suspense fallback={<ChampionPageLoading />}>
-      <ChampionContent params={params} searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-async function ChampionContent({ params, searchParams }: ChampionPageProps) {
-  const [{ champion: param, lane }, { posicao, build: buildParam, ordem }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
-  // Só uma rota depois do campeão; uma rota desconhecida também é 404.
-  if (lane !== undefined && lane.length > 1) notFound();
-  const laneParam = lane?.[0];
-  const legacyLane = single(posicao);
-  const requestedRole = roleFromLane(laneParam ?? legacyLane);
-  if (laneParam !== undefined && requestedRole === undefined) notFound();
-
+  // O campeão é resolvido antes do Suspense: depois que o esqueleto começa a ser enviado o status
+  // já é 200, e um nome que não existe precisa responder 404. São duas leituras com cache.
   // Uma leitura só: o rótulo e as consultas falam da mesma região.
   const region = getDefaultRegion();
   const inUse = await patchInUse(region);
   if (inUse === null) notFound();
-  const { patch } = inUse;
-
-  // O índice de campeões traduz o nome da URL no id; o resto só começa depois dele, mas as
-  // consultas que não dependem do campeão já saem agora.
-  const statsPromise = statsForPatch(patch, region);
-  const itemsPromise = loadItemIndex(patch);
-  const treesPromise = loadRuneTrees(patch);
-  const spellsPromise = loadSpellIndex(patch);
-  const champions = await loadChampionIndex(patch);
+  // O índice de campeões traduz o nome da URL no id.
+  const champions = await loadChampionIndex(inUse.patch);
   const resolved = resolveChampion(param, champions);
-  if (resolved === null) notFound();
+  if (resolved === null) {
+    // Índice vazio é o Data Dragon fora, e não dá para saber se o nome existe: vira a página de
+    // erro. Um 404 aqui diria que o campeão não existe.
+    if (champions.size === 0) throw new Error("Índice de campeões indisponível");
+    notFound();
+  }
+
+  return (
+    <Suspense fallback={<ChampionPageLoading />}>
+      <ChampionContent
+        param={param}
+        laneParam={laneParam}
+        searchParams={searchParams}
+        region={region}
+        inUse={inUse}
+        champions={champions}
+        resolved={resolved}
+      />
+    </Suspense>
+  );
+}
+
+interface ChampionContentProps extends Pick<ChampionPageProps, "searchParams"> {
+  readonly param: string;
+  readonly laneParam: string | undefined;
+  readonly region: ReturnType<typeof getDefaultRegion>;
+  readonly inUse: NonNullable<Awaited<ReturnType<typeof patchInUse>>>;
+  readonly champions: ReadonlyMap<number, ChampionInfo>;
+  readonly resolved: NonNullable<ReturnType<typeof resolveChampion>>;
+}
+
+async function ChampionContent({
+  param,
+  laneParam,
+  searchParams,
+  region,
+  inUse,
+  champions,
+  resolved,
+}: ChampionContentProps) {
+  const { posicao, build: buildParam, ordem } = await searchParams;
+  const legacyLane = single(posicao);
+  const requestedRole = roleFromLane(laneParam ?? legacyLane);
+  const { patch } = inUse;
   const championId = resolved.id;
   const info: ChampionInfo | undefined = champions.get(championId);
 
   const [allRows, buildRows, abilities, items, trees, spells] = await Promise.all([
-    statsPromise,
+    statsForPatch(patch, region),
     buildsForChampion(championId, patch, region),
     info === undefined ? [] : loadChampionAbilities(patch, info.ddragonId),
-    itemsPromise,
-    treesPromise,
-    spellsPromise,
+    loadItemIndex(patch),
+    loadRuneTrees(patch),
+    loadSpellIndex(patch),
   ]);
   const runes = runeIndexFrom(trees);
 
@@ -211,7 +236,7 @@ async function ChampionContent({ params, searchParams }: ChampionPageProps) {
           ) : null}
           <div className="min-w-0">
             <nav aria-label="Caminho" className="text-sm text-mist">
-              <Link href={tierListHref(role)} className={linkClass}>
+              <Link href={tierListHref(role)} className={`${linkClass} ${textTargetClass}`}>
                 Tier list de {roleLabel}
               </Link>
             </nav>

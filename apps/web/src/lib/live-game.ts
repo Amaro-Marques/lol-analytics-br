@@ -31,6 +31,8 @@ import { countVisitor } from "./visitor-cap";
 import { LIVE_BULK_DEADLINE_MS, SCREEN_DEADLINE_MS } from "./visitor-limits";
 import { inferTeamRoles, roleDistributionFrom, type Role, type RoleDistribution } from "./roles";
 
+export { isLiveGameEnabled } from "./live-flag";
+
 /*
  * Partida ao vivo, dentro da política de desenvolvedor da Riot:
  * - Por padrão, só aparece o que a tela de carregamento do jogo já mostra: campeão, feitiços,
@@ -171,11 +173,6 @@ export function statsQueueFor(queueId: number | null): number {
 export interface ResolvedAccount {
   readonly puuid: string;
   readonly riotId: RiotIdParts;
-}
-
-/** Liga a página. Vem de variável de ambiente, desligada por padrão. */
-export function isLiveGameEnabled(): boolean {
-  return process.env.LIVE_GAME_ENABLED === "true";
 }
 
 /**

@@ -1,6 +1,8 @@
 import { REGIONS } from "@lol/shared/regions";
+import Form from "next/form";
 import { getDefaultRegion, getServedRegions } from "@/lib/regions";
 import { BarRegionSelect } from "./bar-region-select";
+import { SearchSubmitButton } from "./search-submit-button";
 import { fieldClass, primaryButtonClass } from "./ui";
 
 /** Para onde a busca leva: o perfil ou a partida ao vivo do Riot ID. */
@@ -19,8 +21,8 @@ interface RiotIdSearchProps {
 }
 
 /**
- * Busca por Riot ID. É um formulário GET comum para /busca: funciona sem JavaScript, e a página de
- * busca valida e redireciona.
+ * Busca por Riot ID. Sem JavaScript é um formulário GET comum para /busca, e a página de busca
+ * valida e redireciona. Com JavaScript a navegação fica no cliente, para o botão mostrar o estado.
  */
 export function RiotIdSearch({
   variant,
@@ -35,9 +37,10 @@ export function RiotIdSearch({
   const selected = served.find((regionId) => regionId === defaultRegion) ?? getDefaultRegion();
 
   return (
-    <form
+    <Form
       action="/busca"
-      method="get"
+      // Buscar /busca antes do envio gastaria o teto por visitante sem ninguém ter pedido.
+      prefetch={false}
       role="search"
       aria-label={destination === "ao-vivo" ? "Buscar partida ao vivo" : "Buscar invocador"}
       className={hero ? "flex flex-col gap-3" : "flex w-full items-center gap-2"}
@@ -51,7 +54,8 @@ export function RiotIdSearch({
         <input
           id={`${id}-riot-id`}
           name="riotId"
-          placeholder="Riot ID, ex.: Nome#BR1…"
+          // Na barra o campo é estreito: só o formato cabe. O rótulo continua dizendo "Riot ID".
+          placeholder={hero ? "Riot ID, ex.: Nome#BR1…" : "Nome#BR1"}
           autoComplete="off"
           autoCapitalize="none"
           autoCorrect="off"
@@ -85,12 +89,10 @@ export function RiotIdSearch({
           <BarRegionSelect id={`${id}-regiao`} defaultRegion={selected} regions={served} />
         )}
 
-        <button
-          type="submit"
+        <SearchSubmitButton
+          label={hero && destination === "ao-vivo" ? "Ver partida" : "Buscar"}
           className={`${primaryButtonClass} ${hero ? "h-13 px-7 text-base" : "h-11 px-3 text-base sm:h-9 sm:text-sm"}`}
-        >
-          {hero ? (destination === "ao-vivo" ? "Ver partida" : "Buscar") : "Buscar"}
-        </button>
+        />
       </div>
 
       {hero ? (
@@ -98,6 +100,6 @@ export function RiotIdSearch({
           Use o Riot ID completo, com a tag depois do #.
         </p>
       ) : null}
-    </form>
+    </Form>
   );
 }

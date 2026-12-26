@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { PatchInUse } from "@/lib/meta";
 import { formatPercent, metaWinRateTone, type Tier } from "@/lib/meta-view";
+import { ScrollingNav } from "./scrolling-nav";
 import { TONE_FILL, TONE_TEXT } from "./status-style";
 import { focusRing } from "./ui";
 
@@ -148,8 +149,9 @@ export function RoleTabs({
   readonly label: string;
 }) {
   return (
-    <nav
-      aria-label={label}
+    <ScrollingNav
+      label={label}
+      selected={selected}
       className="-mx-4 overflow-x-auto px-4 [scrollbar-width:thin] sm:mx-0 sm:px-0"
     >
       <ul className="flex w-max gap-1 rounded-lg border border-line bg-panel p-1">
@@ -161,7 +163,7 @@ export function RoleTabs({
                 href={tab.href}
                 scroll={false}
                 aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold whitespace-nowrap ${
+                className={`flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm sm:min-h-0 font-semibold whitespace-nowrap ${
                   active
                     ? "bg-raised text-parchment shadow-[inset_0_-2px_0_var(--color-gold)]"
                     : "text-mist hover:bg-raised/60 hover:text-parchment"
@@ -177,6 +179,6 @@ export function RoleTabs({
           );
         })}
       </ul>
-    </nav>
+    </ScrollingNav>
   );
 }

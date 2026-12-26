@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { RiotIdSearch } from "@/components/riot-id-search";
 import { mainClass, pageTitleClass, panelClass } from "@/components/ui";
-import { isLiveGameEnabled } from "@/lib/live-game";
-import { parseRiotIdInput } from "@/lib/profile";
+import { isLiveGameEnabled } from "@/lib/live-flag";
 import { getDefaultRegion, resolveServedRegion } from "@/lib/regions";
-import { searchFailure } from "@/lib/search";
+import { parseRiotIdInput } from "@/lib/riot-id";
+import { searchDestination, searchFailure } from "@/lib/search";
 
 export const dynamic = "force-dynamic";
 
@@ -22,22 +22,25 @@ function single(value: string | string[] | undefined): string {
 }
 
 /**
- * Recebe os formulários de busca (GET) e leva ao perfil, ou à partida ao vivo quando o formulário
- * pede (`destino=ao-vivo`). Sem entrada válida, explica o formato.
+ * Sem entrada válida, explica o formato. A busca válida já sai do proxy com 307 para o perfil, ou
+ * para a partida ao vivo quando o formulário pede (`destino=ao-vivo`); o redirect daqui é reserva.
  */
 export default async function BuscaPage({ searchParams }: BuscaPageProps) {
   const params = await searchParams;
+  const query = new URLSearchParams(
+    Object.entries(params).flatMap(([name, value]) =>
+      [value ?? []].flat().map((item): [string, string] => [name, item]),
+    ),
+  );
+  const destination = searchDestination(query);
+  if (destination !== null) redirect(destination);
+
   const regionInput = single(params.region) || getDefaultRegion();
   const resolved = resolveServedRegion(regionInput);
   const region = resolved.status === "served" ? resolved.region : null;
   const rawRiotId = single(params.riotId);
   const riotId = parseRiotIdInput(rawRiotId);
   const live = single(params.destino) === "ao-vivo" && isLiveGameEnabled();
-
-  if (region !== null && riotId !== null) {
-    const profile = `/invocador/${region}/${encodeURIComponent(riotId.gameName)}/${encodeURIComponent(riotId.tagLine)}`;
-    redirect(live ? `${profile}/ao-vivo` : profile);
-  }
 
   const failure = searchFailure({
     regionValid: region !== null,

@@ -79,7 +79,7 @@ export function ProfileRefresh({
               restoreFocus.current = document.activeElement === event.currentTarget;
             }}
             disabled={pending}
-            className={`${secondaryButtonClass} h-10 px-4 text-sm`}
+            className={`${secondaryButtonClass} h-11 px-4 text-sm sm:h-10`}
           >
             {pending ? "Atualizando…" : "Atualizar"}
           </button>

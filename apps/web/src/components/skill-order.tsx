@@ -154,7 +154,7 @@ function MaxOrder({
           {index > 0 ? <span className="text-mist">›</span> : null}
           <span className="relative">
             <AbilityIcon ability={byKey.get(key)} abilityKey={key} size={size} />
-            <span className="absolute -right-1 -bottom-1 rounded bg-ink px-1 text-[0.625rem] leading-tight font-bold text-gold-soft">
+            <span className="absolute -right-1 -bottom-1 rounded bg-ink px-1 text-xs leading-tight font-bold text-gold-soft">
               {key}
             </span>
           </span>
