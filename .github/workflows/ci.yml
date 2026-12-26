@@ -122,6 +122,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Limite de consulta no Postgres
+        env:
+          PG_TEST_URL: postgres://lol:lol@localhost:5432/lol_analytics
+          REDIS_TEST_URL: redis://localhost:6379
+        run: pnpm exec vitest run --project pg
+
       - name: Build do site
         # Região diferente da usada ao subir o site: o smoke prova que a 404 lê o env em execução.
         env:

@@ -9,6 +9,7 @@
     "./ingestion": "./src/ingestion.ts",
     "./aggregation": "./src/aggregation.ts",
     "./client": "./src/client.ts",
+    "./timeout": "./src/timeout.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {
