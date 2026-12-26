@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import { assertE2eNotOnVercel } from "@lol/shared/env";
 
 // O .env fica na raiz do monorepo. Carrega aqui, no processo do Next, em vez de pela flag
 // --env-file-if-exists do script: o Next repassa as flags do Node ao processo filho pelo
@@ -9,6 +10,9 @@ const rootEnv = fileURLToPath(new URL("../../.env", import.meta.url));
 if (existsSync(rootEnv)) {
   process.loadEnvFile(rootEnv);
 }
+
+// Falha o build na Vercel se E2E=1 vazar para o deploy. A versão anterior continua no ar.
+assertE2eNotOnVercel(process.env);
 
 const nextConfig: NextConfig = {
   // Não gerar AGENTS.md no projeto: o arquivo não faz parte do código.

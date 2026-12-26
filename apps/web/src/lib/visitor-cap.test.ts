@@ -12,6 +12,7 @@ vi.mock("ioredis", () => ({
       return redisState.status;
     }
     once() {}
+    on() {}
     off() {}
     async eval(_script: string, _n: number, key: string, limit: string, window: string) {
       if (redisState.fail) throw new Error("redis down");
