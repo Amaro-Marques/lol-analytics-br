@@ -14,6 +14,7 @@ import { decodeRiotIdSegment, loadProfile, parseRiotId, type Profile } from "@/l
 import { isSummonerNotFound } from "@/lib/profile-missing";
 import { servedRegionId } from "@/lib/regions";
 import { riotFailure } from "@/lib/riot-failure";
+import { NOT_FOUND_METADATA } from "@/lib/not-found-metadata";
 
 export const dynamic = "force-dynamic";
 
@@ -29,10 +30,8 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
   const { region: regionParam, gameName, tagLine } = await params;
   const region = servedRegionId(regionParam);
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
-  const title = riotId
-    ? `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
-    : "Invocador | LoL Analytics BR";
-  if (region === null || riotId === null) return { title };
+  if (region === null || riotId === null) return NOT_FOUND_METADATA;
+  const title = `${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`;
 
   try {
     await loadProfile(region, riotId.gameName, riotId.tagLine);

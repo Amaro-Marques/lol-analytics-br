@@ -13,6 +13,7 @@ import { logFailure } from "@/lib/log-failure";
 import { decodeRiotIdSegment, parseRiotId, type RiotIdParts } from "@/lib/profile";
 import { servedRegionId } from "@/lib/regions";
 import { riotFailure } from "@/lib/riot-failure";
+import { NOT_FOUND_METADATA } from "@/lib/not-found-metadata";
 
 export const dynamic = "force-dynamic";
 
@@ -28,10 +29,8 @@ export async function generateMetadata({ params }: LiveGamePageProps): Promise<M
   const { region: regionParam, gameName, tagLine } = await params;
   const region = servedRegionId(regionParam);
   const riotId = parseRiotId(decodeRiotIdSegment(gameName), decodeRiotIdSegment(tagLine));
-  const title = riotId
-    ? `Partida de ${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`
-    : "Partida ao vivo | LoL Analytics BR";
-  if (!isLiveGameEnabled() || region === null || riotId === null) return { title };
+  if (!isLiveGameEnabled() || region === null || riotId === null) return NOT_FOUND_METADATA;
+  const title = `Partida de ${riotId.gameName}#${riotId.tagLine} | LoL Analytics BR`;
 
   try {
     await resolveAccount(region, riotId.gameName, riotId.tagLine);

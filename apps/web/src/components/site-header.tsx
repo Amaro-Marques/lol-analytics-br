@@ -41,7 +41,8 @@ export async function SiteHeader() {
           <NavLinks items={items} />
         </nav>
 
-        <div className="w-full pb-3 sm:ml-auto sm:w-auto sm:max-w-md sm:flex-1 sm:pb-0">
+        {/* No celular a busca fica embaixo das abas: o respiro separa o sublinhado do botão. */}
+        <div className="w-full pt-2 pb-3 sm:ml-auto sm:w-auto sm:max-w-md sm:flex-1 sm:py-0">
           <RiotIdSearch variant="bar" id="busca-topo" />
         </div>
       </div>

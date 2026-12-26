@@ -31,6 +31,7 @@ import {
   roleFromLane,
   tierListHref,
 } from "@/lib/meta-routes";
+import { NOT_FOUND_METADATA } from "@/lib/not-found-metadata";
 import {
   championBuildsFrom,
   championSkillsFrom,
@@ -72,13 +73,21 @@ function championQuery(sort: BuildSort, build: string | undefined): URLSearchPar
   return query;
 }
 
+function isUnknownLane(lane: readonly string[] | undefined): boolean {
+  if (lane === undefined) return false;
+  return lane.length > 1 || (lane[0] !== undefined && roleFromLane(lane[0]) === undefined);
+}
+
 export async function generateMetadata({ params }: ChampionPageProps): Promise<Metadata> {
   const { champion: param, lane } = await params;
+  // Os mesmos casos em que a página responde 404.
+  if (isUnknownLane(lane)) return NOT_FOUND_METADATA;
   const region = getDefaultRegion();
-  const patch = (await patchInUse(region))?.patch ?? null;
-  const champions =
-    patch === null ? new Map<number, ChampionInfo>() : await loadChampionIndex(patch);
+  const patch = (await patchInUse(region))?.patch;
+  if (patch === undefined) return NOT_FOUND_METADATA;
+  const champions = await loadChampionIndex(patch);
   const resolved = resolveChampion(param, champions);
+  if (resolved === null && champions.size > 0) return NOT_FOUND_METADATA;
   const name =
     (resolved === null ? undefined : champions.get(resolved.id)?.name) ?? `Campeão ${param}`;
   const role = roleFromLane(lane?.[0]);
@@ -93,9 +102,8 @@ export async function generateMetadata({ params }: ChampionPageProps): Promise<M
 export default async function ChampionPage({ params, searchParams }: ChampionPageProps) {
   const { champion: param, lane } = await params;
   // Rota a mais, ou desconhecida, é 404: não depende de banco.
-  if (lane !== undefined && lane.length > 1) notFound();
+  if (isUnknownLane(lane)) notFound();
   const laneParam = lane?.[0];
-  if (laneParam !== undefined && roleFromLane(laneParam) === undefined) notFound();
 
   // O campeão é resolvido antes do Suspense: depois que o esqueleto começa a ser enviado o status
   // já é 200, e um nome que não existe precisa responder 404. São duas leituras com cache.

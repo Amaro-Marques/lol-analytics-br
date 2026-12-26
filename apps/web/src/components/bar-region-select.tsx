@@ -25,7 +25,7 @@ export function BarRegionSelect({
 
   return (
     <div className="region-field relative shrink-0">
-      <style>{`@media (min-width:56.25rem){${rules}} .region-field option{color:#e6e9ef;background:#1a2130}`}</style>
+      <style>{`@media (min-width:56.25rem){${rules}} .region-field option{color:var(--color-parchment);background:var(--color-raised)}`}</style>
       <select
         id={id}
         name="region"

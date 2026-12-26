@@ -117,7 +117,7 @@ describe("rotas de invocador", () => {
     const params = Promise.resolve({ region: "kr", gameName: "Nome", tagLine: "BR1" });
     await expect(ProfilePage({ params })).rejects.toSatisfy(isNotFound);
     await expect(profileMetadata({ params })).resolves.toEqual({
-      title: "Nome#BR1 | LoL Analytics BR",
+      title: "Página não encontrada | LoL Analytics BR",
     });
   });
 
@@ -145,7 +145,7 @@ describe("rotas de invocador", () => {
     const params = Promise.resolve({ region: "kr", gameName: "Nome", tagLine: "BR1" });
     await expect(LiveGamePage({ params })).rejects.toSatisfy(isNotFound);
     await expect(liveMetadata({ params })).resolves.toEqual({
-      title: "Partida de Nome#BR1 | LoL Analytics BR",
+      title: "Página não encontrada | LoL Analytics BR",
     });
   });
 

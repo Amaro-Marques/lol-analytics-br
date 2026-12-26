@@ -7,6 +7,11 @@ import { championHref } from "@/lib/meta-routes";
 import { RateBar, RoleIcon, TierBadge } from "./meta-ui";
 import { focusRing, panelClass, sectionTitleClass, textTargetClass } from "./ui";
 
+const highlightsGridClass = "mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5";
+
+/** Com número ímpar de cartões em 2 colunas, o primeiro ocupa as duas para não sobrar buraco. */
+const wideFirstClass = "sm:col-span-2 lg:col-span-1";
+
 async function loadHighlights() {
   const inUse = await patchInUse();
   if (inUse === null) return null;
@@ -33,6 +38,7 @@ export async function PatchHighlights() {
   }
   if (data === null || data.picks.length === 0) return null;
   const { patch, picks, champions } = data;
+  const wideFirst = picks.length % 2 === 1;
 
   return (
     <section aria-labelledby="destaques">
@@ -47,12 +53,12 @@ export async function PatchHighlights() {
           Ver a tier list completa
         </Link>
       </div>
-      <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <ul className={highlightsGridClass}>
         {picks.map((pick, index) => {
           const info = champions.get(pick.championId);
           const roleLabel = ROLE_LABELS[pick.role] ?? pick.role;
           return (
-            <li key={pick.role}>
+            <li key={pick.role} className={index === 0 && wideFirst ? wideFirstClass : undefined}>
               <Link
                 href={championHref(pick.championId, info, pick.role)}
                 className={`${panelClass} group relative isolate flex h-full flex-col gap-3 overflow-hidden p-4 hover:border-gold/50 ${focusRing}`}
@@ -65,7 +71,11 @@ export async function PatchHighlights() {
                     // Só a arte do primeiro cartão é a maior imagem da primeira tela.
                     loading={index === 0 ? "eager" : "lazy"}
                     fetchPriority={index === 0 ? "high" : "auto"}
-                    sizes="(min-width: 64rem) 16rem, (min-width: 40rem) 50vw, 100vw"
+                    sizes={
+                      index === 0 && wideFirst
+                        ? "(min-width: 64rem) 16rem, 100vw"
+                        : "(min-width: 64rem) 16rem, (min-width: 40rem) 50vw, 100vw"
+                    }
                     className="-z-20 object-cover object-[center_20%] opacity-50 transition-opacity group-hover:opacity-70"
                   />
                 ) : null}
@@ -112,9 +122,12 @@ export function PatchHighlightsLoading() {
   return (
     <section aria-label="Carregando os melhores do patch" aria-busy="true">
       <div className="h-7 w-56 rounded bg-raised" />
-      <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <ul className={highlightsGridClass}>
         {Array.from({ length: 5 }, (_, index) => (
-          <li key={index} className={`${panelClass} h-36 motion-safe:animate-pulse`} />
+          <li
+            key={index}
+            className={`${panelClass} h-36 motion-safe:animate-pulse ${index === 0 ? wideFirstClass : ""}`}
+          />
         ))}
       </ul>
     </section>
