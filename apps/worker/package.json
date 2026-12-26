@@ -15,11 +15,11 @@
     "@lol/db": "workspace:*",
     "@lol/riot": "workspace:*",
     "@lol/shared": "workspace:*",
-    "bullmq": "^6.7.12",
-    "ioredis": "^6.1.1",
+    "bullmq": "^6.7.15",
+    "ioredis": "^6.2.0",
     "pino": "^10.4.0"
   },
   "devDependencies": {
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   }
 }
