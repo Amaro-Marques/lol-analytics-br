@@ -125,6 +125,7 @@ jobs:
       - name: Limite de consulta no Postgres
         env:
           PG_TEST_URL: postgres://lol:lol@localhost:5432/lol_analytics
+          REDIS_TEST_URL: redis://localhost:6379
         run: pnpm exec vitest run --project pg
 
       - name: Build do site
