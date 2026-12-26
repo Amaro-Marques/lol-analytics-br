@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { linkClass, mainClass, pageTitleClass, panelClass } from "./ui";
+import { linkClass, mainClass, pageTitleClass, panelClass, textTargetClass } from "./ui";
 
 /**
  * Aviso de página inteira: busca que falhou, endereço inexistente ou erro inesperado. O link de
@@ -24,8 +24,9 @@ export function StatusPanel({
         <h1 className={pageTitleClass}>{title}</h1>
         <p className="mt-3 text-mist">{detail}</p>
         {extra}
-        <p className="mt-5">
-          <Link href="/" className={linkClass}>
+        {/* No celular o vão é maior para o alvo não cobrir o do link que vier em `extra`. */}
+        <p className="mt-6 sm:mt-5">
+          <Link href="/" className={`${linkClass} ${textTargetClass}`}>
             Voltar ao início
           </Link>
         </p>

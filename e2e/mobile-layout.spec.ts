@@ -58,16 +58,39 @@ for (const { label, viewport, minHeight } of [
     await page.setViewportSize(viewport);
 
     await page.goto("/");
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Pular para o conteúdo" });
+    await expect(skip).toBeFocused();
+    await expectTarget(skip, minHeight);
     await expectTarget(page.getByRole("link", { name: "Ver a tier list completa" }), minHeight);
 
     await page.goto("/meta?lane=mid");
     await expectTarget(page.getByRole("button", { name: "Aplicar" }), minHeight);
     await expectTarget(page.locator("thead a").first(), minHeight);
+    const champion = page.locator("tbody tr").first().getByRole("link");
+    await expectTarget(champion, minHeight);
+    // O alvo cresce por cima do respiro da célula: a linha continua com a altura de antes.
+    const row = await page.locator("tbody tr").first().boundingBox();
+    expect(row?.height).toBeLessThanOrEqual(54);
 
     await page.goto("/meta/103/mid");
     await expectTarget(page.getByRole("link", { name: "Tier list de Meio" }), minHeight);
 
     await page.goto("/invocador/br1/E2E/BR1");
     await expectTarget(page.getByRole("button", { name: "Atualizar" }), minHeight);
+
+    await page.goto("/nada-aqui");
+    await expectTarget(page.getByRole("link", { name: "Ver a tier list" }), minHeight);
+    await expectTarget(page.getByRole("link", { name: "Voltar ao início" }), minHeight);
+
+    await page.goto("/invocador/br1/sem-tag");
+    await expectTarget(page.getByRole("link", { name: "Ver a tier list" }), minHeight);
+
+    // Fora de partida há dois "Ver perfil": o do cabeçalho e o do aviso.
+    await page.goto("/invocador/br1/Aliado1/BR1/ao-vivo");
+    await expect(page.getByRole("heading", { name: "Fora de partida" })).toBeVisible();
+    const profileLinks = page.getByRole("link", { name: "Ver perfil" });
+    await expect(profileLinks).toHaveCount(2);
+    for (const link of await profileLinks.all()) await expectTarget(link, minHeight);
   });
 }

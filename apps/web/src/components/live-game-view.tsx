@@ -36,7 +36,7 @@ import { GameClock } from "./game-clock";
 import { TagList } from "./player-tags";
 import { bothInsightsUnavailable, CombinedInsightsUnavailable, RecentLine } from "./recent-line";
 import { TEAM_STYLE, TIER_FILL, TIER_TEXT, TONE_CHIP } from "./status-style";
-import { focusRing, linkClass, panelClass, sectionTitleClass } from "./ui";
+import { focusRing, linkClass, panelClass, sectionTitleClass, textTargetClass } from "./ui";
 import { WinRateBar } from "./win-rate-bar";
 
 // A hora de início não muda, então formatar não depende do relógio da renderização.
@@ -710,9 +710,11 @@ function NotInGame({ profileHref }: { readonly profileHref: string }) {
       <p className="mt-1 text-sm text-mist">
         A consulta fica guardada por 30 segundos. Atualize a página depois que a partida começar.
       </p>
-      <Link href={profileHref} prefetch={false} className={`mt-5 inline-block ${linkClass}`}>
-        Ver perfil
-      </Link>
+      <p className="mt-5">
+        <Link href={profileHref} prefetch={false} className={`${linkClass} ${textTargetClass}`}>
+          Ver perfil
+        </Link>
+      </p>
     </section>
   );
 }

@@ -239,7 +239,7 @@ function TierRow({
       <td className="px-3 py-2">
         <Link
           href={championHref(row.championId, info, role)}
-          className={`group flex w-fit items-center gap-3 rounded-sm ${focusRing}`}
+          className={`group relative -my-1 flex min-h-11 w-fit items-center gap-3 rounded-sm sm:my-0 sm:min-h-0 ${focusRing}`}
         >
           {info ? (
             <Image src={info.icon} alt="" width={36} height={36} className="rounded-md" />

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { RiotIdSearch } from "@/components/riot-id-search";
-import { linkClass, mainClass, pageTitleClass, panelClass } from "@/components/ui";
+import { linkClass, mainClass, pageTitleClass, panelClass, textTargetClass } from "@/components/ui";
 
 /** Endereço de invocador que não dá para atender: Riot ID fora do formato ou região desconhecida. */
 export default function InvocadorNotFound() {
@@ -17,7 +17,7 @@ export default function InvocadorNotFound() {
           <RiotIdSearch variant="hero" id="busca-invalida" />
         </div>
         <p className="mt-5">
-          <Link href="/meta" className={linkClass}>
+          <Link href="/meta" className={`${linkClass} ${textTargetClass}`}>
             Ver a tier list
           </Link>
         </p>
