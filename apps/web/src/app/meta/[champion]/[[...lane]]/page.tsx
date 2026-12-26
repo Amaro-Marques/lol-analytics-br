@@ -189,6 +189,7 @@ async function ChampionContent({ params, searchParams }: ChampionPageProps) {
             alt=""
             fill
             priority
+            fetchPriority="high"
             sizes="(min-width: 80rem) 78rem, 100vw"
             className="-z-20 object-cover object-[center_25%] opacity-45"
           />

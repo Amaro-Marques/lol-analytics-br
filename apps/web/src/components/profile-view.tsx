@@ -6,7 +6,6 @@ import { POSITION_LABELS, TIER_LABELS, eloLabel, formatDecimal } from "@/lib/lab
 import type { Tone } from "@/lib/live-insights";
 import { formatPercent } from "@/lib/meta-view";
 import {
-  RECENT_MATCH_COUNT,
   isRemake,
   kdaLabel,
   winRate,
@@ -121,7 +120,7 @@ export function ProfileView({
         <div className="flex flex-col gap-6">
           <RankCard title="Ranqueada solo/duo" id="solo" ranked={profile.ranked} />
           <RankCard title="Ranqueada flex" id="flex" ranked={profile.flex} showStreak />
-          <ChampionsCard champions={profile.topChampions} names={champions} />
+          <ChampionsCard champions={profile.topChampions} names={champions} games={summary.games} />
         </div>
 
         <div className="flex flex-col gap-6">
@@ -206,21 +205,29 @@ function RankCard({
   );
 }
 
+/** Começo das frases sobre a amostra: com uma partida só, o plural não serve. */
+function inRecentRanked(games: number): string {
+  return games === 1
+    ? "Em 1 partida ranqueada solo/duo"
+    : `Nas últimas ${games} ranqueadas solo/duo`;
+}
+
 function ChampionsCard({
   champions,
   names,
+  games,
 }: {
   readonly champions: readonly ChampionUsage[];
   readonly names: Champions;
+  /** Partidas sem remake, de onde saíram os campeões. */
+  readonly games: number;
 }) {
   return (
     <section aria-labelledby="campeoes" className={`${panelClass} p-4`}>
       <h2 id="campeoes" className={sectionTitleClass}>
         Campeões mais jogados
       </h2>
-      <p className="mt-0.5 text-sm text-mist">
-        Nas últimas {RECENT_MATCH_COUNT} ranqueadas solo/duo.
-      </p>
+      {games > 0 ? <p className="mt-0.5 text-sm text-mist">{inRecentRanked(games)}.</p> : null}
 
       {champions.length === 0 ? (
         <p className="mt-3 text-parchment">Nenhuma ranqueada solo/duo recente.</p>
@@ -276,9 +283,7 @@ function FormCard({ summary }: { readonly summary: ProfileSummary }) {
       <h2 id="forma" className={sectionTitleClass}>
         Forma recente
       </h2>
-      <p className="mt-0.5 text-sm text-mist">
-        Nas últimas {games} ranqueadas solo/duo, sem remakes.
-      </p>
+      <p className="mt-0.5 text-sm text-mist">{inRecentRanked(games)}, sem remakes.</p>
 
       <div className="mt-4 grid gap-x-8 gap-y-5 sm:grid-cols-[auto_auto_minmax(0,1fr)]">
         <div>
@@ -360,7 +365,8 @@ function MatchesCard({
         </h2>
         {counted.length > 0 ? (
           <p className="text-sm text-mist tabular-nums">
-            {wins}V {counted.length - wins}D nas últimas {counted.length}
+            {wins}V {counted.length - wins}D{" "}
+            {counted.length === 1 ? "em 1 partida ranqueada" : `nas últimas ${counted.length}`}
           </p>
         ) : null}
       </div>

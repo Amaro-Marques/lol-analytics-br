@@ -59,8 +59,10 @@ export function ResultsStrip({
   return (
     <span className="flex items-center gap-1.5">
       <span className="sr-only">
-        Últimas {results.length} ranqueadas, da mais recente:{" "}
-        {results.map((win) => (win ? "vitória" : "derrota")).join(", ")}.
+        {results.length === 1
+          ? "1 partida ranqueada"
+          : `Últimas ${results.length} ranqueadas, da mais recente`}
+        : {results.map((win) => (win ? "vitória" : "derrota")).join(", ")}.
       </span>
       <span aria-hidden="true" className="flex gap-0.5">
         {results.map((win, index) => (

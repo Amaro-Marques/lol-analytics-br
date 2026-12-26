@@ -176,7 +176,13 @@ export function TierTable({
         {ranked.length > 0 ? (
           <tbody>
             {ranked.map((row) => (
-              <TierRow key={row.championId} row={row} role={role} champions={champions} />
+              <TierRow
+                key={row.championId}
+                row={row}
+                role={role}
+                champions={champions}
+                showFloor={sort === "piso"}
+              />
             ))}
           </tbody>
         ) : null}
@@ -193,7 +199,13 @@ export function TierTable({
               </th>
             </tr>
             {small.map((row) => (
-              <TierRow key={row.championId} row={row} role={role} champions={champions} />
+              <TierRow
+                key={row.championId}
+                row={row}
+                role={role}
+                champions={champions}
+                showFloor={sort === "piso"}
+              />
             ))}
           </tbody>
         ) : null}
@@ -206,10 +218,13 @@ function TierRow({
   row,
   role,
   champions,
+  showFloor,
 }: {
   readonly row: TieredRow;
   readonly role: string;
   readonly champions: ReadonlyMap<number, ChampionInfo>;
+  /** A ordem é o piso: abaixo de lg, sem a coluna dele, o valor vai junto da taxa de vitória. */
+  readonly showFloor: boolean;
 }) {
   const info = champions.get(row.championId);
   const name = championLabel(row.championId, champions);
@@ -241,6 +256,11 @@ function TierRow({
       </td>
       <td className="px-3 py-2">
         <RateBar winRate={row.winRate} games={row.games} barOnMobile={false} />
+        {showFloor && row.wilsonLower !== null ? (
+          <span className="block text-xs whitespace-nowrap text-mist tabular-nums lg:hidden">
+            {TIER_FLOOR_LABEL} {formatWilson(row.wilsonLower)}
+          </span>
+        ) : null}
       </td>
       <td className={`${cell} hidden text-parchment sm:table-cell`}>
         {formatPercent(row.pickRate)}

@@ -46,6 +46,17 @@ export function isAccountByRiotIdNotFound(error: unknown): boolean {
   );
 }
 
+const SUMMONER_BY_PUUID = "/lol/summoner/v4/summoners/by-puuid/";
+
+/** A conta Riot existe (a ACCOUNT-V1 respondeu) e a região não tem invocador de LoL para ela. */
+export function isSummonerNotFound(error: unknown): boolean {
+  return (
+    error instanceof RiotApiError &&
+    error.status === 404 &&
+    error.path.startsWith(SUMMONER_BY_PUUID)
+  );
+}
+
 /**
  * Conta que a Riot não achou, ou o mesmo 404 lido do cache. Outro 404 (summoner, partida)
  * não entra: a leitura do cache continua valendo.

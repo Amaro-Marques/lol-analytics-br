@@ -9,6 +9,7 @@ import { StatusPanel } from "@/components/status-panel";
 import { SummonerMissing } from "@/components/summoner-missing";
 import { linkClass, mainBaseClass, pageTitleClass } from "@/components/ui";
 import { isLiveGameEnabled, resolveAccount, type ResolvedAccount } from "@/lib/live-game";
+import { logFailure } from "@/lib/log-failure";
 import { decodeRiotIdSegment, parseRiotId, type RiotIdParts } from "@/lib/profile";
 import { servedRegionId } from "@/lib/regions";
 import { riotFailure } from "@/lib/riot-failure";
@@ -101,7 +102,7 @@ async function LiveGameContent({
         />
       );
     }
-    console.error("Falha ao resolver o Riot ID da partida ao vivo", { region, error });
+    logFailure("Falha ao resolver o Riot ID da partida ao vivo", region, error, { error });
     const failure = riotFailure(error);
     return <StatusPanel title={failure.title} detail={failure.detail} alert />;
   }
