@@ -128,7 +128,7 @@ export type ServerEnv = z.infer<typeof serverEnvSchema>;
  * Não usa NODE_ENV: o e2e do CI sobe com `next start`, que é production.
  */
 export function assertE2eNotOnVercel(source: Readonly<Record<string, string | undefined>>): void {
-  if (source.E2E === "1" && source.VERCEL === "1") {
+  if (source.E2E?.trim() === "1" && source.VERCEL?.trim() === "1") {
     throw new Error("E2E e VERCEL não podem estar ligados juntos");
   }
 }

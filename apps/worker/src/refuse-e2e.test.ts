@@ -7,6 +7,12 @@ describe("refuseWorkerE2e", () => {
     expect(() => refuseWorkerE2e({ E2E: "1" })).not.toThrow(/VERCEL|postgres|redis/i);
   });
 
+  it("recusa E2E=1 mesmo com espaço ou quebra de linha", () => {
+    for (const e2e of ["1 ", " 1", "1\n"]) {
+      expect(() => refuseWorkerE2e({ E2E: e2e }), e2e).toThrow(/E2E/);
+    }
+  });
+
   it("deixa o worker seguir sem E2E", () => {
     expect(() => refuseWorkerE2e({})).not.toThrow();
   });

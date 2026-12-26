@@ -152,6 +152,34 @@ describe("parseServerEnv", () => {
     }
   });
 
+  it("rejeita E2E e VERCEL com espaço, como o schema já normaliza", () => {
+    const local = "http://127.0.0.1:4010";
+    for (const e2e of ["1 ", " 1", "1\n"]) {
+      expect(
+        () =>
+          parseServerEnv({
+            ...validEnv,
+            E2E: e2e,
+            VERCEL: "1",
+            RIOT_API_BASE_URL: local,
+          }),
+        e2e,
+      ).toThrow(/E2E/);
+    }
+    for (const vercel of ["1 ", " 1", "1\n"]) {
+      expect(
+        () =>
+          parseServerEnv({
+            ...validEnv,
+            E2E: "1",
+            VERCEL: vercel,
+            RIOT_API_BASE_URL: local,
+          }),
+        vercel,
+      ).toThrow(/VERCEL/);
+    }
+  });
+
   it("aceita E2E=1 sem VERCEL, inclusive em production", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(parseServerEnv({ ...validEnv, E2E: "1" }).E2E).toBe("1");

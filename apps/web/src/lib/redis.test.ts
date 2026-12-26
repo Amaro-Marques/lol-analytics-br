@@ -5,11 +5,11 @@ interface FakeRedis {
   get: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
   pttl: ReturnType<typeof vi.fn>;
-  listeners: Map<string, Set<() => void>>;
-  once: (event: string, handler: () => void) => void;
-  on: (event: string, handler: () => void) => void;
-  off: (event: string, handler: () => void) => void;
-  emit: (event: string) => void;
+  listeners: Map<string, Set<(error?: unknown) => void>>;
+  once: (event: string, handler: (error?: unknown) => void) => void;
+  on: (event: string, handler: (error?: unknown) => void) => void;
+  off: (event: string, handler: (error?: unknown) => void) => void;
+  emit: (event: string, error?: unknown) => void;
 }
 
 const { instances } = vi.hoisted(() => ({ instances: [] as FakeRedis[] }));
@@ -17,7 +17,7 @@ const { instances } = vi.hoisted(() => ({ instances: [] as FakeRedis[] }));
 vi.mock("ioredis", () => ({
   Redis: class {
     status = "ready";
-    listeners = new Map<string, Set<() => void>>();
+    listeners = new Map<string, Set<(error?: unknown) => void>>();
     get = vi.fn<(key: string) => Promise<string | null>>(async () => null);
     set = vi.fn(async () => "OK");
     pttl = vi.fn(async () => -2);
@@ -26,22 +26,22 @@ vi.mock("ioredis", () => ({
       instances.push(this as unknown as FakeRedis);
     }
 
-    once(event: string, handler: () => void) {
+    once(event: string, handler: (error?: unknown) => void) {
       this.on(event, handler);
     }
 
-    on(event: string, handler: () => void) {
+    on(event: string, handler: (error?: unknown) => void) {
       const handlers = this.listeners.get(event) ?? new Set();
       handlers.add(handler);
       this.listeners.set(event, handlers);
     }
 
-    off(event: string, handler: () => void) {
+    off(event: string, handler: (error?: unknown) => void) {
       this.listeners.get(event)?.delete(handler);
     }
 
-    emit(event: string) {
-      for (const handler of [...(this.listeners.get(event) ?? [])]) handler();
+    emit(event: string, error?: unknown) {
+      for (const handler of [...(this.listeners.get(event) ?? [])]) handler(error);
     }
   },
 }));
@@ -212,16 +212,24 @@ describe("cached", () => {
     const client = redis();
     warn.mockClear();
 
-    client.emit("error");
-    client.emit("error");
-    client.emit("error");
+    const refused = Object.assign(new Error("connect ECONNREFUSED redis://localhost:6379"), {
+      code: "ECONNREFUSED",
+    });
+    client.emit("error", refused);
+    client.emit("error", refused);
+    client.emit("error", refused);
     expect(
       warn.mock.calls.filter((call) => String(call[0]).includes("Redis indisponível")),
     ).toHaveLength(1);
-    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/redis:\/\/|localhost:6379/);
+    expect(warn).toHaveBeenCalledWith("Redis indisponível; a página segue sem cache", {
+      code: "ECONNREFUSED",
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+      /redis:\/\/|localhost:6379|ECONNREFUSED redis/,
+    );
 
     client.emit("ready");
-    client.emit("error");
+    client.emit("error", refused);
     expect(
       warn.mock.calls.filter((call) => String(call[0]).includes("Redis indisponível")),
     ).toHaveLength(2);
