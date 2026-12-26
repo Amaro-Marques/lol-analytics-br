@@ -168,7 +168,7 @@ function ShardIcon({ id, chosen }: { readonly id: number; readonly chosen: boole
       {icon ? (
         <Image src={icon} alt="" width={20} height={20} className="size-5" />
       ) : (
-        <span className="text-[0.6rem] text-mist">{id}</span>
+        <span className="text-xs text-mist">{id}</span>
       )}
     </li>
   );

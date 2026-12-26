@@ -7,11 +7,14 @@ import { createServer } from "node:http";
 const port = Number(process.env.RIOT_MOCK_PORT ?? 4010);
 const player = { puuid: "puuid-e2e", gameName: "E2E", tagLine: "BR1" };
 
+/** 16 letras largas, o pior caso de Riot ID para a partida ao vivo em tela estreita. */
+const wideName = "W".repeat(16);
+
 const roster = Array.from({ length: 10 }, (_, index) => {
   const blue = index < 5;
   return {
     puuid: index === 0 ? player.puuid : `puuid-e2e-${index}`,
-    gameName: index === 0 ? player.gameName : `Aliado${index}`,
+    gameName: index === 0 ? player.gameName : index === 9 ? wideName : `Aliado${index}`,
     tagLine: "BR1",
     teamId: blue ? 100 : 200,
     championId: index === 0 ? 103 : 20 + index,

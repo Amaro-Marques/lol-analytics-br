@@ -80,9 +80,12 @@ export function TierListControls({
             autoComplete="off"
             enterKeyHint="search"
             spellCheck={false}
-            className={`${fieldClass} h-10 min-w-0 flex-1 px-3 text-base sm:text-sm`}
+            className={`${fieldClass} h-11 min-w-0 flex-1 sm:h-10 px-3 text-base sm:text-sm`}
           />
-          <button type="submit" className={`${primaryButtonClass} h-10 shrink-0 px-4 text-sm`}>
+          <button
+            type="submit"
+            className={`${primaryButtonClass} h-11 shrink-0 px-4 sm:h-10 text-sm`}
+          >
             Buscar
           </button>
         </form>
@@ -100,7 +103,7 @@ export function TierListControls({
               id="tier-ordenar"
               name="sort"
               defaultValue={sort}
-              className={`${fieldClass} h-10 px-2 text-sm`}
+              className={`${fieldClass} h-11 px-2 text-sm sm:h-10`}
             >
               {TIER_SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -117,7 +120,7 @@ export function TierListControls({
               id="tier-direcao"
               name="dir"
               defaultValue={dir}
-              className={`${fieldClass} h-10 px-2 text-sm`}
+              className={`${fieldClass} h-11 px-2 text-sm sm:h-10`}
             >
               {sortDirectionOptions(sort).map((option) => (
                 <option key={option.value} value={option.value}>
@@ -126,7 +129,10 @@ export function TierListControls({
               ))}
             </select>
           </div>
-          <button type="submit" className={`${primaryButtonClass} h-10 shrink-0 px-4 text-sm`}>
+          <button
+            type="submit"
+            className={`${primaryButtonClass} h-11 shrink-0 px-4 sm:h-10 text-sm`}
+          >
             Aplicar
           </button>
         </form>
@@ -143,7 +149,7 @@ export function TierListControls({
               <Link
                 href={clearHref}
                 scroll={false}
-                className={`${linkClass} inline-flex min-h-10 items-center`}
+                className={`${linkClass} inline-flex min-h-11 items-center sm:min-h-10`}
               >
                 Limpar busca
               </Link>
@@ -173,7 +179,7 @@ export function TierListEmpty({
       <Link
         href={clearHref}
         scroll={false}
-        className={`${linkClass} mt-3 inline-flex min-h-10 items-center`}
+        className={`${linkClass} mt-3 inline-flex min-h-11 items-center sm:min-h-10`}
       >
         Limpar busca
       </Link>
