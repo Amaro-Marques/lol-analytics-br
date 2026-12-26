@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import { securityHeaders } from "./src/lib/security-headers";
 
 // O .env fica na raiz do monorepo. Carrega aqui, no processo do Next, em vez de pela flag
 // --env-file-if-exists do script: o Next repassa as flags do Node ao processo filho pelo
@@ -21,6 +22,9 @@ const nextConfig: NextConfig = {
   images: {
     // Ícones dos campeões vêm do Data Dragon.
     remotePatterns: [{ protocol: "https", hostname: "ddragon.leagueoflegends.com" }],
+  },
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders() }];
   },
 };
 
