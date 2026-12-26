@@ -100,7 +100,7 @@ export function ChampionBuilds({
                         href={hrefFor({ sort: option.value, build: selected.key })}
                         scroll={false}
                         aria-current={active ? "true" : undefined}
-                        className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold whitespace-nowrap ${
+                        className={`flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm sm:min-h-0 font-semibold whitespace-nowrap ${
                           active ? "bg-raised text-parchment" : "text-mist hover:text-parchment"
                         } ${focusRing}`}
                       >
@@ -345,7 +345,7 @@ function ArchetypeTag({
     <span
       aria-hidden={hidden ? "true" : undefined}
       title={`Pelos itens: ${archetype.reason}`}
-      className="w-fit rounded border border-gold/30 bg-gold/10 px-1.5 py-px text-[0.6875rem] leading-snug font-semibold text-gold-soft"
+      className="w-fit rounded border border-gold/30 bg-gold/10 px-1.5 py-px text-xs leading-snug font-semibold text-gold-soft"
     >
       {archetype.label}
     </span>

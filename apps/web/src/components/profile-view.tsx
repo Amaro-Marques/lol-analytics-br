@@ -108,7 +108,7 @@ export function ProfileView({
             <Link
               href={liveGameHref}
               prefetch={false}
-              className={`${primaryButtonClass} flex h-10 items-center gap-2 px-4 text-sm`}
+              className={`${primaryButtonClass} flex h-11 items-center gap-2 px-4 text-sm sm:h-10`}
             >
               <span aria-hidden="true" className="size-2 rounded-full bg-ink" />
               Ver partida ao vivo
@@ -231,7 +231,7 @@ function ChampionsCard({
             return (
               <li key={usage.championId} className="flex items-center gap-3">
                 <ChampionIcon championId={usage.championId} names={names} size={36} />
-                <span className="min-w-0 flex-1 truncate font-medium text-parchment">
+                <span className="min-w-0 flex-1 font-medium wrap-break-word text-parchment">
                   {championName(usage.championId, usage.championName, names)}
                 </span>
                 <span className="text-right text-sm tabular-nums">
@@ -424,10 +424,11 @@ function MatchRow({ match, names }: { readonly match: RecentMatch; readonly name
         </p>
       </div>
 
-      <div className="flex min-w-0 items-center gap-3">
+      {/* No celular o campeão ocupa a linha e o KDA desce, para o nome não ser cortado. */}
+      <div className="col-span-2 flex min-w-0 items-center gap-3 sm:col-span-1">
         <ChampionIcon championId={match.championId} names={names} size={40} />
         <div className="min-w-0">
-          <p className="truncate font-medium text-parchment">
+          <p className="font-medium wrap-break-word text-parchment">
             {championName(match.championId, match.championName, names)}
           </p>
           {position && match.position ? (
@@ -439,7 +440,7 @@ function MatchRow({ match, names }: { readonly match: RecentMatch; readonly name
         </div>
       </div>
 
-      <div className="text-right tabular-nums">
+      <div className="col-span-2 flex items-baseline gap-2 tabular-nums sm:col-span-1 sm:block sm:text-right">
         <p className="font-semibold text-parchment">
           {kdaLabel(match.kills, match.deaths, match.assists)}
         </p>
@@ -448,7 +449,7 @@ function MatchRow({ match, names }: { readonly match: RecentMatch; readonly name
         ) : null}
       </div>
 
-      <p className="col-span-3 text-xs text-mist tabular-nums sm:col-span-1 sm:text-right">
+      <p className="text-right text-xs text-mist tabular-nums">
         {dateFormat.format(new Date(match.playedAtMs))}
       </p>
     </li>

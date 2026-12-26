@@ -7,7 +7,13 @@ import { Suspense } from "react";
 import { type BuildHref, ChampionBuilds } from "@/components/champion-build";
 import { ChampionPageLoading } from "@/components/page-loading";
 import { PendingPatchNotice, RateBar, RoleTabs, TierBadge } from "@/components/meta-ui";
-import { linkClass, mainBaseClass, panelClass, sectionTitleClass } from "@/components/ui";
+import {
+  linkClass,
+  mainBaseClass,
+  panelClass,
+  sectionTitleClass,
+  textTargetClass,
+} from "@/components/ui";
 import {
   loadChampionAbilities,
   loadChampionIndex,
@@ -211,7 +217,7 @@ async function ChampionContent({ params, searchParams }: ChampionPageProps) {
           ) : null}
           <div className="min-w-0">
             <nav aria-label="Caminho" className="text-sm text-mist">
-              <Link href={tierListHref(role)} className={linkClass}>
+              <Link href={tierListHref(role)} className={`${linkClass} ${textTargetClass}`}>
                 Tier list de {roleLabel}
               </Link>
             </nav>

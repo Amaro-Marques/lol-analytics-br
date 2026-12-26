@@ -5,7 +5,7 @@ import { patchInUse, statsForPatch } from "@/lib/meta";
 import { groupByRole, ROLE_LABELS, tierRows } from "@/lib/meta-view";
 import { championHref } from "@/lib/meta-routes";
 import { RateBar, RoleIcon, TierBadge } from "./meta-ui";
-import { focusRing, panelClass, sectionTitleClass } from "./ui";
+import { focusRing, panelClass, sectionTitleClass, textTargetClass } from "./ui";
 
 async function loadHighlights() {
   const inUse = await patchInUse();
@@ -42,7 +42,7 @@ export async function PatchHighlights() {
         </h2>
         <Link
           href="/meta"
-          className={`rounded-sm text-sm text-mist hover:text-gold-soft ${focusRing}`}
+          className={`${textTargetClass} rounded-sm text-sm text-mist hover:text-gold-soft ${focusRing}`}
         >
           Ver a tier list completa
         </Link>
