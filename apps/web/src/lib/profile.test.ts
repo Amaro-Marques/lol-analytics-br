@@ -200,6 +200,13 @@ describe("recentMatchFrom", () => {
     expect(recentMatchFrom(match([participant({ puuid: "other" })]), "me")).toBeNull();
   });
 
+  it("mantém o texto antigo quando a versão do jogo é inválida", () => {
+    const invalid = match([participant({})]);
+    invalid.info.gameVersion = "abc.def";
+
+    expect(recentMatchFrom(invalid, "me")?.patch).toBe("abc.def");
+  });
+
   it("deixa K/D/A vazios quando a Riot não envia", () => {
     const summary = recentMatchFrom(
       match([participant({ kills: undefined, deaths: undefined, assists: undefined })]),

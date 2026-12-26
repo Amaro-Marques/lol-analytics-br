@@ -86,28 +86,6 @@ async function queryStatsForPatch(patch: string, region: string): Promise<StatRo
   return records.map(toStatRow);
 }
 
-/** Linhas de um campeão, uma por posição, no patch e na região. */
-async function queryStatsForChampion(
-  championId: number,
-  patch: string,
-  region: string,
-): Promise<StatRow[]> {
-  const records = await withStatementTimeout(getDb(), WEB_STATEMENT_TIMEOUT_MS, (tx) =>
-    tx
-      .select()
-      .from(championRoleStats)
-      .where(
-        and(
-          eq(championRoleStats.region, region),
-          eq(championRoleStats.patch, patch),
-          eq(championRoleStats.championId, championId),
-        ),
-      )
-      .orderBy(championRoleStats.role),
-  );
-  return records.map(toStatRow);
-}
-
 /** Builds de um campeão e as opções de cada uma, em todas as posições, no patch e na região. */
 async function queryBuildsForChampion(
   championId: number,
@@ -153,12 +131,6 @@ const cachedStatsForPatch = unstable_cache(
   ["meta", "stats-for-patch"],
   CACHE_OPTIONS,
 );
-const cachedStatsForChampion = unstable_cache(
-  queryStatsForChampion,
-  ["meta", "stats-for-champion"],
-  CACHE_OPTIONS,
-);
-
 const cachedBuildsForChampion = unstable_cache(
   queryBuildsForChampion,
   ["meta", "builds-for-champion"],
@@ -179,12 +151,4 @@ export function patchInUse(region = getDefaultRegion()): Promise<PatchInUse | nu
 
 export function statsForPatch(patch: string, region = getDefaultRegion()): Promise<StatRow[]> {
   return cachedStatsForPatch(patch, region);
-}
-
-export function statsForChampion(
-  championId: number,
-  patch: string,
-  region = getDefaultRegion(),
-): Promise<StatRow[]> {
-  return cachedStatsForChampion(championId, patch, region);
 }

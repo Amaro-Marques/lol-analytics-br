@@ -76,11 +76,6 @@ export function formatWilson(value: number | null): string {
   return value === null ? "—" : formatPercent(value);
 }
 
-/** Rótulo da amostra: suficiente quando o limite de Wilson existe. */
-export function sampleLabel(row: StatRow): string {
-  return row.wilsonLower === null ? "Abaixo do mínimo" : "Suficiente";
-}
-
 /** Posição a mostrar: a pedida na URL, se tiver dados, ou a primeira disponível. */
 export function selectedRole(requested: string | undefined, available: readonly string[]) {
   const upper = requested?.toUpperCase();

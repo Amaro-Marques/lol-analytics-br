@@ -98,7 +98,8 @@ export const players = pgTable("players", {
   lastSeenAt: timestamptz("last_seen_at"),
   /**
    * Menor distância, em saltos, de um jogador semente (0 = veio do LEAGUE-V4). A ingestão só
-   * expande jogadores até `INGEST_MAX_DEPTH`, o que limita o crescimento da fila.
+   * expande jogadores até `maxDepth` em `apps/worker/src/config.ts`, o que limita o crescimento
+   * da fila.
    */
   discoveredDepth: integer("discovered_depth").notNull().default(0),
 });
