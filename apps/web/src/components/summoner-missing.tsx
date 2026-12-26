@@ -2,7 +2,7 @@ import Link from "next/link";
 import { REGIONS, regionIn, type RegionId } from "@lol/shared/regions";
 import { getServedRegions } from "@/lib/regions";
 import { RiotIdSearch, type SearchDestination } from "./riot-id-search";
-import { linkClass, mainClass, pageTitleClass, panelClass } from "./ui";
+import { linkClass, mainClass, pageTitleClass, panelClass, textTargetClass } from "./ui";
 
 /**
  * Conta que a Riot não encontrou, ou que existe e não tem LoL na região (`withoutLol`). A URL já
@@ -62,7 +62,7 @@ export function SummonerMissing({
           />
         </div>
         <p className="mt-5">
-          <Link href="/" className={linkClass}>
+          <Link href="/" className={`${linkClass} ${textTargetClass}`}>
             Voltar ao início
           </Link>
         </p>

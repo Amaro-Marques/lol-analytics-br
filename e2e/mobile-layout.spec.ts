@@ -83,6 +83,9 @@ for (const { label, viewport, minHeight } of [
     await expectTarget(page.getByRole("link", { name: "Ver a tier list" }), minHeight);
     await expectTarget(page.getByRole("link", { name: "Voltar ao início" }), minHeight);
 
+    await page.goto("/invocador/br1/SemLol/BR1");
+    await expectTarget(page.getByRole("link", { name: "Voltar ao início" }), minHeight);
+
     await page.goto("/invocador/br1/sem-tag");
     await expectTarget(page.getByRole("link", { name: "Ver a tier list" }), minHeight);
 

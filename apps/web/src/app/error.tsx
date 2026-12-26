@@ -8,6 +8,7 @@ import {
   pageTitleClass,
   panelClass,
   primaryButtonClass,
+  textTargetClass,
 } from "@/components/ui";
 
 /**
@@ -40,7 +41,7 @@ export default function AppError({
           >
             Tentar de novo
           </button>
-          <Link href="/" className={linkClass}>
+          <Link href="/" className={`${linkClass} ${textTargetClass}`}>
             Voltar ao início
           </Link>
         </div>
