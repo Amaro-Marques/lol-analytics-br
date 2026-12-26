@@ -14,11 +14,11 @@ import {
   setAggregateCursorIfNotPurged,
   type Database,
 } from "@lol/db/ingestion";
-import pino from "pino";
 import { buildChampionBuildOptions, buildChampionRoleStats } from "./build";
 import type { ItemGroupsLoader } from "./items";
+import { createWorkerLogger } from "../log";
 
-const logger = pino({ name: "aggregate", level: "info" });
+const logger = createWorkerLogger("aggregate");
 
 /**
  * Sobe quando a fórmula ou a contagem da agregação mudar. Entra no marco de cada patch: um

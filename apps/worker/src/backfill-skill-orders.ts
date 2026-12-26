@@ -7,12 +7,11 @@ import {
 import { createRiotClient } from "@lol/riot/client";
 import { RiotApiError } from "@lol/riot/errors";
 import { parseServerEnv } from "@lol/shared/env";
-import pino from "pino";
-
 import { skillOrdersFrom } from "./ingestion/map-match";
+import { createWorkerLogger } from "./log";
 import { createWorkerRiotLimiter } from "./riot-limiter";
 
-const logger = pino({ name: "backfill-skill-orders", level: "info" });
+const logger = createWorkerLogger("backfill-skill-orders");
 /** Pedidos em voo ao mesmo tempo. O limite da Riot é controlado pelo cliente. */
 const CONCURRENCY = 4;
 const PROGRESS_EVERY = 100;

@@ -1,7 +1,7 @@
 import { inspect } from "node:util";
-import pino from "pino";
 import { describe, expect, it } from "vitest";
 import { RiotApiError, RiotNetworkError, RiotResponseError } from "@lol/riot/errors";
+import { createWorkerLogger } from "./log";
 
 const NAME = "NomeJogador";
 const TAG = "BR1";
@@ -20,7 +20,11 @@ describe("log do worker para erros da Riot", () => {
     ];
 
     const lines: string[] = [];
-    const logger = pino({ level: "info" }, { write: (line: string) => lines.push(line) });
+    const logger = createWorkerLogger("worker-test", {
+      write: (line: string) => {
+        lines.push(line);
+      },
+    });
 
     for (const error of errors) {
       expect(leaksPlayerData(inspect(error))).toBe(false);

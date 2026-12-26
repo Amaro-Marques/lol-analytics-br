@@ -18,12 +18,11 @@ import {
 } from "@lol/db/ingestion";
 import { comparePatches } from "@lol/shared/patch";
 import { parseServerEnv } from "@lol/shared/env";
-import pino from "pino";
-
 import { AGGREGATION_VERSION, aggregationMark } from "./aggregation/aggregate";
 import { DEFAULT_INGEST_CONFIG } from "./config";
+import { createWorkerLogger } from "./log";
 
-const logger = pino({ name: "purge-matches", level: "info" });
+const logger = createWorkerLogger("purge-matches");
 
 /** Quantos patches mais novos ficam com partidas brutas, por região. */
 export const RETAINED_PATCHES = 2;

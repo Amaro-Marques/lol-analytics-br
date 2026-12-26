@@ -3,7 +3,7 @@ import { createWorkerRiotLimiter } from "./riot-limiter";
 import { createDb } from "@lol/db/client";
 import { parseServerEnv } from "@lol/shared/env";
 import { Redis } from "ioredis";
-import pino from "pino";
+import { createWorkerLogger } from "./log";
 
 import { createItemGroupsLoader } from "./aggregation/items";
 import { DEFAULT_INGEST_CONFIG } from "./config";
@@ -21,7 +21,7 @@ import {
 import { refuseWorkerE2e } from "./refuse-e2e";
 import { startReporter } from "./reporter";
 
-const logger = pino({ name: "worker", level: "info" });
+const logger = createWorkerLogger("worker");
 const REPORT_INTERVAL_MS = 60_000;
 
 /**
