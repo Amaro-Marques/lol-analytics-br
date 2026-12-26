@@ -10,10 +10,13 @@ import {
   rememberMissingProfile,
 } from "./profile-missing";
 import { cached, readCache } from "./redis";
+import type { RiotIdParts } from "./riot-id";
 import { getVisitRiotClient } from "./riot";
 import { withDeadline } from "./riot-deadline";
 import { countVisitor } from "./visitor-cap";
 import { SCREEN_DEADLINE_MS } from "./visitor-limits";
+
+export { parseRiotId, parseRiotIdInput, type RiotIdParts } from "./riot-id";
 
 /** Fila ranqueada solo/duo: id numérico (queueId) e tipo usado pela LEAGUE-V4. */
 export const RANKED_SOLO_QUEUE_ID = 420;
@@ -37,11 +40,6 @@ export function isRemake(match: { readonly durationSeconds: number }): boolean {
  * (conta, nível, liga, ids e uma por partida), então o cache evita repetir isso a cada visita.
  */
 export const PROFILE_CACHE_SECONDS = 10 * 60;
-
-export interface RiotIdParts {
-  readonly gameName: string;
-  readonly tagLine: string;
-}
 
 export interface RankedSummary {
   readonly tier: string;
@@ -97,13 +95,6 @@ export interface Profile {
   readonly fetchedAtMs: number;
 }
 
-const GAME_NAME_PATTERN = /^.{3,16}$/u;
-const TAG_LINE_PATTERN = /^[\p{L}\p{N}]{3,5}$/u;
-/** Marcas invisíveis de direção que podem vir junto ao copiar um Riot ID. */
-const DIRECTION_MARKS = /[\u2066-\u2069]/gu;
-const FORBIDDEN_NAME_CHARS = /[\p{Cc}\p{Cs}\p{Co}\p{Cn}#/\\<>{}|%?&"=;]/u;
-const NAME_HAS_LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
-
 /**
  * Segmento de URL de um Riot ID ("A%20Pequena%20Raposa" vira "A Pequena Raposa"). Aplicar duas
  * vezes é seguro, porque Riot ID não tem "%". Se a codificação estiver inválida, devolve o texto.
@@ -122,22 +113,6 @@ export function decodeRiotIdSegment(value: string): string {
  */
 export function normalizeRiotId(gameName: string, tagLine: string): RiotIdParts {
   return { gameName: gameName.toLowerCase(), tagLine: tagLine.toLowerCase() };
-}
-
-/** Valida nome e tag (3 a 16 caracteres para o nome, 3 a 5 letras ou números para a tag). */
-export function parseRiotId(gameName: string, tagLine: string): RiotIdParts | null {
-  const name = gameName.replace(DIRECTION_MARKS, "").trim();
-  const tag = tagLine.replace(DIRECTION_MARKS, "").trim();
-  if (!GAME_NAME_PATTERN.test(name) || !TAG_LINE_PATTERN.test(tag)) return null;
-  if (FORBIDDEN_NAME_CHARS.test(name) || !NAME_HAS_LETTER_OR_NUMBER.test(name)) return null;
-  return { gameName: name, tagLine: tag };
-}
-
-/** Separa "Nome#TAG", como o usuário digita. Devolve null se não houver exatamente um "#". */
-export function parseRiotIdInput(input: string): RiotIdParts | null {
-  const hash = input.indexOf("#");
-  if (hash < 0 || input.indexOf("#", hash + 1) >= 0) return null;
-  return parseRiotId(input.slice(0, hash), input.slice(hash + 1));
 }
 
 /** Elos apex não têm divisão. A Riot manda "I" para eles, então o valor é descartado. */

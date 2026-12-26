@@ -31,7 +31,8 @@ export async function SiteHeader() {
           >
             LA
           </span>
-          <span className="font-display text-lg font-semibold tracking-wide whitespace-nowrap text-parchment group-hover:text-gold-soft">
+          {/* Entre sm e bar fica só o selo, para a barra caber em uma linha com o campo útil. */}
+          <span className="font-display text-lg font-semibold tracking-wide whitespace-nowrap text-parchment group-hover:text-gold-soft sm:max-bar:sr-only">
             LoL Analytics <span className="text-gold">BR</span>
           </span>
         </Link>
@@ -40,7 +41,7 @@ export async function SiteHeader() {
           <NavLinks items={items} />
         </nav>
 
-        <div className="w-full pb-3 sm:ml-auto sm:w-auto sm:max-w-sm sm:flex-1 sm:pb-0">
+        <div className="w-full pb-3 sm:ml-auto sm:w-auto sm:max-w-md sm:flex-1 sm:pb-0">
           <RiotIdSearch variant="bar" id="busca-topo" />
         </div>
       </div>

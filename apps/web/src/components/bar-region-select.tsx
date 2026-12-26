@@ -3,7 +3,7 @@ import { fieldClass } from "./ui";
 
 /**
  * Um select só, com o código (BR1) nas opções: a largura não cresce com "América do Norte".
- * A partir de sm, o código fica transparente e o nome da região selecionada aparece por cima.
+ * A partir de bar, o código fica transparente e o nome da região selecionada aparece por cima.
  * `<option>` não troca de texto por breakpoint, e dois selects com o mesmo name iriam os dois no GET.
  */
 export function BarRegionSelect({
@@ -25,13 +25,13 @@ export function BarRegionSelect({
 
   return (
     <div className="region-field relative shrink-0">
-      <style>{`@media (min-width:40rem){${rules}} .region-field option{color:#e6e9ef;background:#1a2130}`}</style>
+      <style>{`@media (min-width:56.25rem){${rules}} .region-field option{color:#e6e9ef;background:#1a2130}`}</style>
       <select
         id={id}
         name="region"
         defaultValue={defaultRegion}
         aria-labelledby={`${id}-rotulo`}
-        className={`${fieldClass} h-11 w-[5.25rem] px-2 text-base sm:h-9 sm:w-44 sm:text-sm sm:text-transparent`}
+        className={`${fieldClass} h-11 w-[5.25rem] px-2 text-base sm:h-9 sm:text-sm bar:w-44 bar:text-transparent`}
       >
         {regions.map((regionId) => (
           <option key={regionId} value={regionId}>
