@@ -6,6 +6,7 @@ import type { HandlerDeps } from "./ingestion/handlers";
 import type { IngestJob } from "./ingestion/jobs";
 import { jobIdFor } from "./ingestion/jobs";
 import { isPermanentError, runIngestJob } from "./ingestion/run";
+import { workerErrorCode } from "./log";
 import type { Metrics } from "./metrics";
 
 export const INGEST_QUEUE = "ingest";
@@ -162,8 +163,15 @@ export function startIngestWorker(options: IngestWorkerOptions): Worker<IngestJo
   });
   worker.on("failed", (job, error) => {
     metrics.jobFailed();
+    const code = workerErrorCode(error);
     logger.warn(
-      { job: job?.name, jobId: job?.id, attempt: job?.attemptsMade, err: error.message },
+      {
+        job: job?.name,
+        jobId: job?.id,
+        attempt: job?.attemptsMade,
+        err: error.message,
+        ...(code === undefined ? {} : { code }),
+      },
       "Tentativa de job falhou",
     );
   });

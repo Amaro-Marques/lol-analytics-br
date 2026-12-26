@@ -3,6 +3,52 @@ import { Redis } from "ioredis";
 let client: Redis | undefined;
 let redisOutageLogged = false;
 
+const REDIS_WARN_EVERY_MS = 60_000;
+const lastRedisWarnAt = new Map<string, number>();
+
+/** Família da chave: o texto antes do primeiro `:`. Sem nome, tag nem puuid. */
+function keyFamily(key: string): string {
+  const colon = key.indexOf(":");
+  return colon === -1 ? key : key.slice(0, colon);
+}
+
+function errorCode(error: unknown): string | undefined {
+  return typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+    ? error.code
+    : undefined;
+}
+
+/**
+ * Aviso de operação do Redis: só a família da chave e o código. No máximo um por minuto
+ * por operação, mesmo com a conexão aberta (cota do Upstash estourada).
+ */
+function warnRedis(
+  operation: "leitura" | "gravacao" | "json" | "teto",
+  message: string,
+  key: string | undefined,
+  error?: unknown,
+): void {
+  const now = Date.now();
+  const last = lastRedisWarnAt.get(operation);
+  if (last !== undefined && now - last < REDIS_WARN_EVERY_MS) return;
+  lastRedisWarnAt.set(operation, now);
+
+  const fields: { family?: string; code?: string } = {};
+  if (key !== undefined && key !== "") fields.family = keyFamily(key);
+  const code = error === undefined ? undefined : errorCode(error);
+  if (code !== undefined) fields.code = code;
+  if (fields.family === undefined && fields.code === undefined) console.warn(message);
+  else console.warn(message, fields);
+}
+
+/** Só para os testes: o intervalo de 1 minuto precisa recomeçar. */
+export function resetRedisWarningsForTests(): void {
+  lastRedisWarnAt.clear();
+}
+
 /** Conexão Redis do web, criada na primeira chamada. Cache e limite da Riot. */
 function getRedis(): Redis {
   if (client === undefined) {
@@ -19,13 +65,7 @@ function getRedis(): Redis {
       if (redisOutageLogged) return;
       redisOutageLogged = true;
       // Só o código: a mensagem e o objeto podem trazer URL ou senha.
-      const code =
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        typeof error.code === "string"
-          ? error.code
-          : undefined;
+      const code = errorCode(error);
       if (code === undefined) console.warn("Redis indisponível; a página segue sem cache");
       else console.warn("Redis indisponível; a página segue sem cache", { code });
     });
@@ -52,7 +92,9 @@ function openRedis(): Redis | null {
   } catch (error) {
     if (!unavailableLogged) {
       unavailableLogged = true;
-      console.warn("Redis indisponível; a página segue sem cache", { error });
+      const code = errorCode(error);
+      if (code === undefined) console.warn("Redis indisponível; a página segue sem cache");
+      else console.warn("Redis indisponível; a página segue sem cache", { code });
     }
     return null;
   }
@@ -127,7 +169,7 @@ async function lookup<T>(
   const hit = await redis.get(key);
   if (hit === null) return { ok: false };
   const parsed = parseCachedJson<T>(hit);
-  if (!parsed.ok) console.warn("Cache Redis com JSON inválido; buscando de novo", { key });
+  if (!parsed.ok) warnRedis("json", "Cache Redis com JSON inválido; buscando de novo", key);
   return parsed;
 }
 
@@ -144,7 +186,7 @@ async function readThrough<T>(
     const hit = await lookup<T>(redis, key);
     if (hit.ok) return hit.value;
   } catch (error) {
-    console.warn("Redis indisponível na leitura do cache", { key, error });
+    warnRedis("leitura", "Redis indisponível na leitura do cache", key, error);
     return loadWithoutRedis();
   }
 
@@ -155,7 +197,7 @@ async function readThrough<T>(
     try {
       await writer.set(key, JSON.stringify(value), "EX", ttlSeconds);
     } catch (error) {
-      console.warn("Redis indisponível na gravação do cache", { key, error });
+      warnRedis("gravacao", "Redis indisponível na gravação do cache", key, error);
     }
   }
   return value;
@@ -185,14 +227,21 @@ export async function readCache<T>(key: string): Promise<T | undefined> {
     const hit = await withRedis((redis) => lookup<T>(redis, key));
     return hit.ok ? hit.value : undefined;
   } catch (error) {
-    console.warn("Redis indisponível na leitura do cache", { key, error });
+    const cause = error instanceof CacheUnavailableError ? error.cause : error;
+    warnRedis("leitura", "Redis indisponível na leitura do cache", key, cause);
     return undefined;
   }
 }
 
 /** Grava por cima do que houver. Lança CacheUnavailableError se não conseguir. */
 export async function writeCache(key: string, ttlSeconds: number, value: unknown): Promise<void> {
-  await withRedis((redis) => redis.set(key, JSON.stringify(value), "EX", ttlSeconds));
+  try {
+    await withRedis((redis) => redis.set(key, JSON.stringify(value), "EX", ttlSeconds));
+  } catch (error) {
+    const cause = error instanceof CacheUnavailableError ? error.cause : error;
+    warnRedis("gravacao", "Redis indisponível na gravação do cache", key, cause);
+    throw error;
+  }
 }
 
 export type IntervalClaim =
@@ -202,12 +251,18 @@ export type IntervalClaim =
  * Reserva o intervalo de uma chave para um só chamador, entre todos os visitantes. A reserva não é
  * devolvida: vence sozinha. Lança CacheUnavailableError se não conseguir.
  */
-export function claimInterval(key: string, seconds: number): Promise<IntervalClaim> {
-  return withRedis(async (redis): Promise<IntervalClaim> => {
-    if ((await redis.set(key, "1", "EX", seconds, "NX")) === "OK") return { claimed: true };
-    // Negativo: a reserva venceu entre os dois comandos.
-    return { claimed: false, waitMs: Math.max(0, await redis.pttl(key)) };
-  });
+export async function claimInterval(key: string, seconds: number): Promise<IntervalClaim> {
+  try {
+    return await withRedis(async (redis): Promise<IntervalClaim> => {
+      if ((await redis.set(key, "1", "EX", seconds, "NX")) === "OK") return { claimed: true };
+      // Negativo: a reserva venceu entre os dois comandos.
+      return { claimed: false, waitMs: Math.max(0, await redis.pttl(key)) };
+    });
+  } catch (error) {
+    const cause = error instanceof CacheUnavailableError ? error.cause : error;
+    warnRedis("gravacao", "Redis indisponível na gravação do cache", key, cause);
+    throw error;
+  }
 }
 
 const LIMITER_COMMAND_TIMEOUT_MS = 500;
@@ -226,7 +281,7 @@ export async function evalVisitorScript(
     const result = await redis.eval(script, keys.length, ...keys, ...args);
     return Array.isArray(result) ? result : null;
   } catch (error) {
-    console.warn("Redis indisponível no teto por visitante", { error });
+    warnRedis("teto", "Redis indisponível no teto por visitante", keys[0], error);
     return null;
   }
 }
