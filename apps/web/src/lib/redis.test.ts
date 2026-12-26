@@ -5,6 +5,7 @@ interface FakeRedis {
   get: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
   pttl: ReturnType<typeof vi.fn>;
+  eval: ReturnType<typeof vi.fn>;
   listeners: Map<string, Set<(error?: unknown) => void>>;
   once: (event: string, handler: (error?: unknown) => void) => void;
   on: (event: string, handler: (error?: unknown) => void) => void;
@@ -21,6 +22,7 @@ vi.mock("ioredis", () => ({
     get = vi.fn<(key: string) => Promise<string | null>>(async () => null);
     set = vi.fn(async () => "OK");
     pttl = vi.fn(async () => -2);
+    eval = vi.fn(async () => [1, 0]);
 
     constructor() {
       instances.push(this as unknown as FakeRedis);
@@ -46,7 +48,15 @@ vi.mock("ioredis", () => ({
   },
 }));
 
-import { CacheUnavailableError, cached, claimInterval, readCache, writeCache } from "./redis";
+import {
+  CacheUnavailableError,
+  cached,
+  claimInterval,
+  evalVisitorScript,
+  readCache,
+  resetRedisWarningsForTests,
+  writeCache,
+} from "./redis";
 
 function redis(): FakeRedis {
   const client = instances[0];
@@ -58,6 +68,7 @@ describe("cached", () => {
   beforeEach(async () => {
     process.env.REDIS_URL = "redis://localhost:6379";
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    resetRedisWarningsForTests();
     // A primeira chamada cria o cliente falso. As seguintes reaproveitam o mesmo.
     if (instances[0] === undefined) await cached("aquecimento", 1, async () => null);
     const client = redis();
@@ -65,8 +76,10 @@ describe("cached", () => {
     client.get.mockReset();
     client.set.mockReset();
     client.pttl.mockReset();
+    client.eval.mockReset();
     client.get.mockResolvedValue(null);
     client.set.mockResolvedValue("OK");
+    client.eval.mockResolvedValue([1, 0]);
   });
 
   it("devolve o valor guardado sem buscar de novo", async () => {
@@ -233,6 +246,76 @@ describe("cached", () => {
     expect(
       warn.mock.calls.filter((call) => String(call[0]).includes("Redis indisponível")),
     ).toHaveLength(2);
+  });
+
+  it("dez falhas seguidas geram um aviso por operação, sem a chave nem o objeto, e voltam depois de 1 minuto", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = redis();
+    warn.mockClear();
+    resetRedisWarningsForTests();
+
+    const playerKey = "profile:v4:br1:NomeJogador#BR1";
+    const capKey = "visitor-cap:v1:profile:abcd1234";
+    const refused = Object.assign(new Error(`READONLY ${playerKey}`), { code: "READONLY" });
+
+    client.get.mockRejectedValue(refused);
+    client.set.mockRejectedValue(refused);
+    client.eval.mockRejectedValue(refused);
+
+    for (let i = 0; i < 10; i += 1) {
+      await cached(playerKey, 10, async () => "ok");
+      await readCache(playerKey);
+      await writeCache(playerKey, 10, { n: 1 }).catch(() => undefined);
+      await evalVisitorScript("return 1", [capKey], []);
+    }
+
+    const operationWarns = warn.mock.calls.filter((call) =>
+      /leitura do cache|gravação do cache|teto por visitante/.test(String(call[0])),
+    );
+    expect(operationWarns).toHaveLength(3);
+    expect(warn).toHaveBeenCalledWith("Redis indisponível na leitura do cache", {
+      family: "profile",
+      code: "READONLY",
+    });
+    expect(warn).toHaveBeenCalledWith("Redis indisponível na gravação do cache", {
+      family: "profile",
+      code: "READONLY",
+    });
+    expect(warn).toHaveBeenCalledWith("Redis indisponível no teto por visitante", {
+      family: "visitor-cap",
+      code: "READONLY",
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+      /NomeJogador|BR1|profile:v4|visitor-cap:v1/,
+    );
+
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 60_000);
+    warn.mockClear();
+    await readCache(playerKey);
+    await writeCache(playerKey, 10, { n: 1 }).catch(() => undefined);
+    await evalVisitorScript("return 1", [capKey], []);
+    expect(
+      warn.mock.calls.filter((call) =>
+        /leitura do cache|gravação do cache|teto por visitante/.test(String(call[0])),
+      ),
+    ).toHaveLength(3);
+    vi.useRealTimers();
+  });
+
+  it("JSON inválido avisa só a família da chave", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = redis();
+    warn.mockClear();
+    resetRedisWarningsForTests();
+    client.get.mockResolvedValueOnce("{");
+
+    await cached("profile:v4:br1:NomeJogador#BR1", 10, async () => ({ n: 1 }));
+
+    expect(warn).toHaveBeenCalledWith("Cache Redis com JSON inválido; buscando de novo", {
+      family: "profile",
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/NomeJogador|BR1|profile:v4/);
   });
 
   it("sem REDIS_URL carrega direto", async () => {
