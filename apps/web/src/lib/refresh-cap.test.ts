@@ -16,6 +16,7 @@ vi.mock("ioredis", () => ({
   Redis: class {
     status = "ready";
     once() {}
+    on() {}
     off() {}
     async get(key: string) {
       return live(key)?.value ?? null;

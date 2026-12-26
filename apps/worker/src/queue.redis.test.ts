@@ -43,6 +43,30 @@ afterEach(async () => {
 });
 
 describe("fila em lote", () => {
+  it("enfileira mais de 500 jobs sem perder nem repetir na quebra em blocos", async () => {
+    const queue = await openQueue();
+    const enqueueMany = createEnqueueMany(queue);
+    const jobs: IngestJob[] = Array.from({ length: 501 }, (_, index) => ({
+      name: "match-ids",
+      data: { region: "br1", puuid: `p${index}`, depth: 0 },
+    }));
+
+    await enqueueMany(jobs);
+    expect(await queue.getWaitingCount()).toBe(501);
+
+    const waiting = await queue.getJobs(["waiting"]);
+    const puuids = waiting.map((job) => {
+      const data = job.data;
+      if (data.name !== "match-ids") throw new Error("job inesperado");
+      return data.data.puuid;
+    });
+    expect(new Set(puuids).size).toBe(501);
+    expect(puuids.sort()).toEqual(Array.from({ length: 501 }, (_, index) => `p${index}`).sort());
+
+    await enqueueMany(jobs);
+    expect(await queue.getWaitingCount()).toBe(501);
+  });
+
   it("addBulk com jobId repetido não duplica o trabalho", async () => {
     const queue = await openQueue();
     const enqueueMany = createEnqueueMany(queue);

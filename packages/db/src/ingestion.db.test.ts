@@ -329,4 +329,19 @@ describe("consultas em lote", () => {
     expect(found.get("p1|1")).toEqual(at);
     expect(found.has("p2|1")).toBe(false);
   });
+
+  it("lê mais de 500 marcos sem perder nem repetir na quebra em blocos", async () => {
+    const db = await createTestDb();
+    const at = new Date("2026-12-05T10:00:00Z");
+    const scopes = Array.from({ length: 501 }, (_, index) => `p${index}|1`);
+    for (const scope of scopes) {
+      await markFetched(db, "br1", MATCH_IDS_KIND, scope, at);
+    }
+
+    const found = await getLastFetchedAtMany(db, "br1", MATCH_IDS_KIND, scopes);
+    expect(found.size).toBe(501);
+    expect([...found.keys()].sort()).toEqual([...scopes].sort());
+    expect(found.get("p0|1")).toEqual(at);
+    expect(found.get("p500|1")).toEqual(at);
+  });
 });

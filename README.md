@@ -93,6 +93,8 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
 - `INGEST_MIN_TIER`: elo mínimo para a ingestão (padrão `DIAMOND`).
 - `LIVE_GAME_ENABLED`: liga a página de partida ao vivo (padrão `false`).
 - `LIVE_GAME_STATS_ENABLED`: liga as estatísticas recentes, a maestria e as marcas por jogador (duo, sequência, main, autofill...) na partida ao vivo (padrão `false`). Elas não estão no cliente da partida: manter `false` em produção até a Riot aprovar esse uso (decisões 023 e 024).
+- `E2E`: só `1` libera `RIOT_API_BASE_URL` local. Não vale na Vercel (`VERCEL=1`): o boot e o build falham. O worker recusa `E2E=1` sempre (decisão 043).
+- As leituras do meta no site têm teto de 8 s por consulta. O worker não tem esse teto (decisão 043).
 
 Os parâmetros da ingestão e da agregação (profundidade, janela de partidas, intervalos, amostra mínima e concorrência) ficam em [apps/worker/src/config.ts](apps/worker/src/config.ts), para não crescer a lista de variáveis. Site e worker precisam apontar o limite da Riot para o mesmo Redis (`REDIS_URL` no site; `RIOT_LIMIT_REDIS_URL` ou `REDIS_URL` no worker).
 
