@@ -50,6 +50,38 @@ test("a 360 px nenhuma tela rola de lado, nem o ao vivo com nome largo", async (
   await expectNoSidewaysScroll(page);
 });
 
+test("a 360 px o botão da barra não muda de largura ao buscar", async ({ page }) => {
+  await page.setViewportSize(phone);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === "/busca",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  await page.goto("/meta");
+
+  const field = page.locator("#busca-topo-riot-id");
+  const button = page.locator("form").filter({ has: field }).locator("button[type=submit]");
+  const widths = async () => [
+    (await field.boundingBox())?.width,
+    (await button.boundingBox())?.width,
+  ];
+  const idle = await widths();
+  await field.fill("E2E#BR1");
+  await field.press("Enter");
+
+  await expect(button).toHaveText("Buscando…");
+  expect(await widths()).toEqual(idle);
+  expect(await button.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  release();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("E2E");
+});
+
 for (const { label, viewport, minHeight } of [
   { label: "no celular têm 44 px", viewport: phone, minHeight: 44 },
   { label: "em tela maior têm ao menos 24 px", viewport: tablet, minHeight: 24 },
@@ -58,16 +90,42 @@ for (const { label, viewport, minHeight } of [
     await page.setViewportSize(viewport);
 
     await page.goto("/");
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Pular para o conteúdo" });
+    await expect(skip).toBeFocused();
+    await expectTarget(skip, minHeight);
     await expectTarget(page.getByRole("link", { name: "Ver a tier list completa" }), minHeight);
 
     await page.goto("/meta?lane=mid");
     await expectTarget(page.getByRole("button", { name: "Aplicar" }), minHeight);
     await expectTarget(page.locator("thead a").first(), minHeight);
+    const champion = page.locator("tbody tr").first().getByRole("link");
+    await expectTarget(champion, minHeight);
+    // O alvo cresce por cima do respiro da célula: a linha continua com a altura de antes.
+    const row = await page.locator("tbody tr").first().boundingBox();
+    expect(row?.height).toBeLessThanOrEqual(54);
 
     await page.goto("/meta/103/mid");
     await expectTarget(page.getByRole("link", { name: "Tier list de Meio" }), minHeight);
 
     await page.goto("/invocador/br1/E2E/BR1");
     await expectTarget(page.getByRole("button", { name: "Atualizar" }), minHeight);
+
+    await page.goto("/nada-aqui");
+    await expectTarget(page.getByRole("link", { name: "Ver a tier list" }), minHeight);
+    await expectTarget(page.getByRole("link", { name: "Voltar ao início" }), minHeight);
+
+    await page.goto("/invocador/br1/SemLol/BR1");
+    await expectTarget(page.getByRole("link", { name: "Voltar ao início" }), minHeight);
+
+    await page.goto("/invocador/br1/sem-tag");
+    await expectTarget(page.getByRole("link", { name: "Ver a tier list" }), minHeight);
+
+    // Fora de partida há dois "Ver perfil": o do cabeçalho e o do aviso.
+    await page.goto("/invocador/br1/Aliado1/BR1/ao-vivo");
+    await expect(page.getByRole("heading", { name: "Fora de partida" })).toBeVisible();
+    const profileLinks = page.getByRole("link", { name: "Ver perfil" });
+    await expect(profileLinks).toHaveCount(2);
+    for (const link of await profileLinks.all()) await expectTarget(link, minHeight);
   });
 }

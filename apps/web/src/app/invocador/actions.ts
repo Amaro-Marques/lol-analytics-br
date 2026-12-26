@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { RiotApiError } from "@lol/riot/errors";
+import { logFailure } from "@/lib/log-failure";
 import { parseRiotId } from "@/lib/profile";
 import {
   REFRESH_UNAVAILABLE,
@@ -34,20 +35,19 @@ export async function refreshProfileAction(
     if (served === null || riotId === null) return INVALID_PROFILE;
 
     const outcome = await refreshProfile(served, riotId.gameName, riotId.tagLine);
-    if (outcome.status === "failed") logFailure(served, outcome.error);
+    if (outcome.status === "failed") logRefreshFailure(served, outcome.error);
     // Só quando há dado novo no cache. Nos outros casos, renderizar de novo com o cache vencido
     // poderia trocar o perfil por uma tela de erro.
     if (outcome.status === "updated" || (outcome.status === "wait" && outcome.newer)) refresh();
     return refreshState(outcome);
   } catch (error) {
-    logFailure(typeof region === "string" ? region.slice(0, 8) : null, error);
+    logRefreshFailure(typeof region === "string" ? region.slice(0, 8) : null, error);
     return REFRESH_UNAVAILABLE;
   }
 }
 
-function logFailure(region: string | null, error: unknown): void {
-  console.error("Falha ao atualizar o perfil", {
-    region,
+function logRefreshFailure(region: string | null, error: unknown): void {
+  logFailure("Falha ao atualizar o perfil", region, error, {
     status: error instanceof RiotApiError ? error.status : null,
     error: error instanceof Error ? error.name : typeof error,
   });

@@ -8,6 +8,13 @@ import { fieldClass, primaryButtonClass } from "./ui";
 /** Para onde a busca leva: o perfil ou a partida ao vivo do Riot ID. */
 export type SearchDestination = "perfil" | "ao-vivo";
 
+/**
+ * Largura fixa: "Buscando…" não pode encolher o campo. No celular o texto de espera diminui para
+ * caber na largura que o botão já tinha parado.
+ */
+const barButtonClass =
+  "h-11 w-18 px-1 text-base whitespace-nowrap aria-busy:text-xs sm:h-9 sm:w-22 sm:text-sm sm:aria-busy:text-sm";
+
 interface RiotIdSearchProps {
   /** `bar` cabe na barra superior; `hero` é a busca grande da home e da página ao vivo. */
   readonly variant: "bar" | "hero";
@@ -91,7 +98,7 @@ export function RiotIdSearch({
 
         <SearchSubmitButton
           label={hero && destination === "ao-vivo" ? "Ver partida" : "Buscar"}
-          className={`${primaryButtonClass} ${hero ? "h-13 px-7 text-base" : "h-11 px-3 text-base sm:h-9 sm:text-sm"}`}
+          className={`${primaryButtonClass} ${hero ? "h-13 px-7 text-base" : barButtonClass}`}
         />
       </div>
 

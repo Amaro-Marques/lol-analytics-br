@@ -3,6 +3,7 @@ import { RiotApiError } from "@lol/riot/errors";
 import {
   isAccountByRiotIdNotFound,
   isAccountNotFound,
+  isSummonerNotFound,
   missingAccountError,
 } from "./profile-missing";
 
@@ -13,6 +14,15 @@ describe("isAccountNotFound", () => {
     expect(isAccountNotFound(riot)).toBe(true);
     expect(isAccountNotFound(missingAccountError())).toBe(true);
     expect(isAccountByRiotIdNotFound(missingAccountError())).toBe(false);
+  });
+
+  it("separa a conta sem LoL na região da conta que não existe", () => {
+    const summoner = new RiotApiError(404, "/lol/summoner/v4/summoners/by-puuid/me");
+    const account = new RiotApiError(404, "/riot/account/v1/accounts/by-riot-id/Ninguem/BR1");
+    expect(isSummonerNotFound(summoner)).toBe(true);
+    expect(isSummonerNotFound(account)).toBe(false);
+    expect(isSummonerNotFound(missingAccountError())).toBe(false);
+    expect(isSummonerNotFound(new RiotApiError(503, summoner.path))).toBe(false);
   });
 
   it("recusa 404 de outro endpoint", () => {

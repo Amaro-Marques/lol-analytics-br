@@ -125,6 +125,9 @@ function league(puuid) {
   ];
 }
 
+/** Conta que existe na ACCOUNT-V1 e não tem invocador de LoL na região. */
+const withoutLol = { puuid: "e2e-sem-lol", gameName: "SemLol", tagLine: "BR1" };
+
 /** Nível do jogador. Um teste muda para conferir a atualização do perfil. */
 let summonerLevel = 42;
 
@@ -155,7 +158,7 @@ function route(pathname) {
   if (accountById) {
     const name = decodeURIComponent(accountById[1] ?? "").toLowerCase();
     const tag = decodeURIComponent(accountById[2] ?? "").toLowerCase();
-    const member = roster.find(
+    const member = [...roster, withoutLol].find(
       (item) => item.gameName.toLowerCase() === name && item.tagLine.toLowerCase() === tag,
     );
     if (member) {
@@ -177,7 +180,9 @@ function route(pathname) {
 
   const summonerByPuuid = pathname.match(/^\/lol\/summoner\/v4\/summoners\/by-puuid\/([^/]+)$/);
   if (summonerByPuuid) {
-    return { status: 200, body: summoner(decodeURIComponent(summonerByPuuid[1] ?? "")) };
+    const puuid = decodeURIComponent(summonerByPuuid[1] ?? "");
+    if (puuid === withoutLol.puuid) return { status: 404, body: {} };
+    return { status: 200, body: summoner(puuid) };
   }
 
   const leagueByPuuid = pathname.match(/^\/lol\/league\/v4\/entries\/by-puuid\/([^/]+)$/);

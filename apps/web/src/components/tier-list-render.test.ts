@@ -65,6 +65,15 @@ describe("HTML da tier list", () => {
     expect(desc).not.toContain('aria-sort="ascending"');
   });
 
+  it("repete o piso junto das vitórias, abaixo de lg, só quando a ordem é a dele", () => {
+    const repeated = /<span class="[^"]*lg:hidden[^"]*">Piso /g;
+    // Só a linha com amostra tem piso para mostrar.
+    expect(tableHtml("piso", "desc").match(repeated)).toHaveLength(1);
+    expect(tableHtml("piso", "asc").match(repeated)).toHaveLength(1);
+    expect(tableHtml("vitorias", "desc")).not.toMatch(repeated);
+    expect(tableHtml("campeao", "asc")).not.toMatch(repeated);
+  });
+
   it("usa 16px no campo de busca abaixo de sm, para o iOS não dar zoom", () => {
     const html = renderToStaticMarkup(
       createElement(TierListControls, {

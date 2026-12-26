@@ -9,7 +9,9 @@ import { StatusPanel } from "@/components/status-panel";
 import { SummonerMissing } from "@/components/summoner-missing";
 import { loadChampionIndex, profileIconUrl, type ChampionInfo } from "@/lib/ddragon";
 import { isLiveGameEnabled } from "@/lib/live-game";
+import { logFailure } from "@/lib/log-failure";
 import { decodeRiotIdSegment, loadProfile, parseRiotId, type Profile } from "@/lib/profile";
+import { isSummonerNotFound } from "@/lib/profile-missing";
 import { servedRegionId } from "@/lib/regions";
 import { riotFailure } from "@/lib/riot-failure";
 
@@ -77,10 +79,11 @@ async function ProfileContent({
           gameName={gameName}
           tagLine={tagLine}
           destination="perfil"
+          withoutLol={isSummonerNotFound(error)}
         />
       );
     }
-    console.error("Falha ao carregar o perfil", { region, status: errorStatus(error), error });
+    logFailure("Falha ao carregar o perfil", region, error, { status: errorStatus(error), error });
     const failure = riotFailure(error);
     return <StatusPanel title={failure.title} detail={failure.detail} alert />;
   }

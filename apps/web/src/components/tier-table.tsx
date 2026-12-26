@@ -179,7 +179,13 @@ export function TierTable({
         {ranked.length > 0 ? (
           <tbody>
             {ranked.map((row) => (
-              <TierRow key={row.championId} row={row} role={role} champions={champions} />
+              <TierRow
+                key={row.championId}
+                row={row}
+                role={role}
+                champions={champions}
+                showFloor={sort === "piso"}
+              />
             ))}
           </tbody>
         ) : null}
@@ -196,7 +202,13 @@ export function TierTable({
               </th>
             </tr>
             {small.map((row) => (
-              <TierRow key={row.championId} row={row} role={role} champions={champions} />
+              <TierRow
+                key={row.championId}
+                row={row}
+                role={role}
+                champions={champions}
+                showFloor={sort === "piso"}
+              />
             ))}
           </tbody>
         ) : null}
@@ -209,10 +221,13 @@ function TierRow({
   row,
   role,
   champions,
+  showFloor,
 }: {
   readonly row: TieredRow;
   readonly role: string;
   readonly champions: ReadonlyMap<number, ChampionInfo>;
+  /** A ordem é o piso: abaixo de lg, sem a coluna dele, o valor vai junto da taxa de vitória. */
+  readonly showFloor: boolean;
 }) {
   const info = champions.get(row.championId);
   const name = championLabel(row.championId, champions);
@@ -224,7 +239,7 @@ function TierRow({
       <td className="px-3 py-2">
         <Link
           href={championHref(row.championId, info, role)}
-          className={`group flex w-fit items-center gap-3 rounded-sm ${focusRing}`}
+          className={`group relative -my-1 flex min-h-11 w-fit items-center gap-3 rounded-sm sm:my-0 sm:min-h-0 ${focusRing}`}
         >
           {info ? (
             <Image src={info.icon} alt="" width={36} height={36} className="rounded-md" />
@@ -244,6 +259,11 @@ function TierRow({
       </td>
       <td className="px-3 py-2">
         <RateBar winRate={row.winRate} games={row.games} barOnMobile={false} />
+        {showFloor && row.wilsonLower !== null ? (
+          <span className="block text-xs whitespace-nowrap text-mist tabular-nums lg:hidden">
+            {TIER_FLOOR_LABEL} {formatWilson(row.wilsonLower)}
+          </span>
+        ) : null}
       </td>
       <td className={`${cell} hidden text-parchment sm:table-cell`}>
         {formatPercent(row.pickRate)}

@@ -45,7 +45,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
       <body className="flex min-h-dvh flex-col bg-ink font-sans text-parchment antialiased">
         <a
           href="#conteudo"
-          className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-30 focus:rounded-md focus:bg-gold focus:px-3 focus:py-2 focus:font-semibold focus:text-ink"
+          className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-30 focus:flex focus:min-h-11 focus:items-center sm:focus:min-h-0 focus:rounded-md focus:bg-gold focus:px-3 focus:py-2 focus:font-semibold focus:text-ink"
         >
           Pular para o conteúdo
         </a>

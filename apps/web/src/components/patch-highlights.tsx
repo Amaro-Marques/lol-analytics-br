@@ -48,7 +48,7 @@ export async function PatchHighlights() {
         </Link>
       </div>
       <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {picks.map((pick) => {
+        {picks.map((pick, index) => {
           const info = champions.get(pick.championId);
           const roleLabel = ROLE_LABELS[pick.role] ?? pick.role;
           return (
@@ -62,6 +62,9 @@ export async function PatchHighlights() {
                     src={info.splash}
                     alt=""
                     fill
+                    // Só a arte do primeiro cartão é a maior imagem da primeira tela.
+                    loading={index === 0 ? "eager" : "lazy"}
+                    fetchPriority={index === 0 ? "high" : "auto"}
                     sizes="(min-width: 64rem) 16rem, (min-width: 40rem) 50vw, 100vw"
                     className="-z-20 object-cover object-[center_20%] opacity-50 transition-opacity group-hover:opacity-70"
                   />
