@@ -29,6 +29,21 @@ const regionListSchema = z
 const trimToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 
+/** URL com um dos protocolos dados. A mensagem cita o nome da variável, nunca o valor. */
+function urlWithProtocol(name: string, protocols: readonly string[]) {
+  const listed = protocols.map((protocol) => protocol.replace(/:$/, "")).join(" ou ");
+  return z.url({ error: `${name} precisa ser uma URL válida` }).refine(
+    (value) => {
+      try {
+        return protocols.includes(new URL(value).protocol);
+      } catch {
+        return false;
+      }
+    },
+    { error: `${name} precisa usar ${listed}` },
+  );
+}
+
 const RIOT_HOST_SUFFIX = ".api.riotgames.com";
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -38,15 +53,15 @@ export const serverEnvSchema = z
     RIOT_API_KEY: z
       .string({ error: "RIOT_API_KEY é obrigatória" })
       .min(1, "RIOT_API_KEY é obrigatória"),
-    DATABASE_URL: z.url({ error: "DATABASE_URL precisa ser uma URL válida" }),
-    REDIS_URL: z.url({ error: "REDIS_URL precisa ser uma URL válida" }),
+    DATABASE_URL: urlWithProtocol("DATABASE_URL", ["postgres:", "postgresql:"]),
+    REDIS_URL: urlWithProtocol("REDIS_URL", ["redis:", "rediss:"]),
     /**
      * Redis do limite da Riot no worker. Ausente: usa REDIS_URL. O site não lê esta variável:
      * o limite do site vai no mesmo REDIS_URL do cache.
      */
     RIOT_LIMIT_REDIS_URL: z.preprocess(
       trimToUndefined,
-      z.url({ error: "RIOT_LIMIT_REDIS_URL precisa ser uma URL válida" }).optional(),
+      urlWithProtocol("RIOT_LIMIT_REDIS_URL", ["redis:", "rediss:"]).optional(),
     ),
     INGEST_REGIONS: regionListSchema,
     INGEST_MIN_TIER: z

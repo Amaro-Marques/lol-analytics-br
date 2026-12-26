@@ -63,22 +63,16 @@ const BAND_LABELS = ["10% melhores", "próximos 20%", "próximos 30%", "próximo
 
 export default async function MetaPage({ searchParams }: MetaPageProps) {
   const params = await searchParams;
-  const legacyHref = tierListHrefFromPosicao(params.posicao, parseTierListParams(params));
+  const state = parseTierListParams(params);
+  const legacyHref = tierListHrefFromPosicao(params.posicao, state);
   if (legacyHref !== undefined) permanentRedirect(legacyHref);
 
   // Sem Suspense: com fallback, o Next deixa o conteúdo num div hidden e só o revela com
   // JavaScript. Sem JS a tier list não apareceria (CA9). A página espera os dados e devolve o HTML.
-  return MetaContent({ searchParams: Promise.resolve(params) });
-}
-
-async function MetaContent({ searchParams }: MetaPageProps) {
   // Uma leitura só: o rótulo e as consultas falam da mesma região.
   const region = getDefaultRegion();
-  const [params, inUse] = await Promise.all([searchParams, patchInUse(region)]);
+  const inUse = await patchInUse(region);
   const patch = inUse?.patch ?? null;
-  const state = parseTierListParams(params);
-  const legacyHref = tierListHrefFromPosicao(params.posicao, state);
-  if (legacyHref !== undefined) permanentRedirect(legacyHref);
   const { lane } = params;
   const [rows, champions] = await Promise.all([
     patch === null ? [] : statsForPatch(patch, region),

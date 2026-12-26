@@ -39,6 +39,55 @@ describe("parseServerEnv", () => {
     );
   });
 
+  it("aceita DATABASE_URL postgres e postgresql, e REDIS_URL redis e rediss", () => {
+    expect(
+      parseServerEnv({ ...validEnv, DATABASE_URL: "postgresql://lol:lol@localhost:5432/lol" })
+        .DATABASE_URL,
+    ).toBe("postgresql://lol:lol@localhost:5432/lol");
+    expect(parseServerEnv({ ...validEnv, REDIS_URL: "rediss://localhost:6379" }).REDIS_URL).toBe(
+      "rediss://localhost:6379",
+    );
+    expect(
+      parseServerEnv({
+        ...validEnv,
+        RIOT_LIMIT_REDIS_URL: "rediss://localhost:6379",
+      }).RIOT_LIMIT_REDIS_URL,
+    ).toBe("rediss://localhost:6379");
+  });
+
+  it("aceita redis sem TLS em production", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(
+      parseServerEnv({
+        ...validEnv,
+        NODE_ENV: "production",
+        REDIS_URL: "redis://localhost:6379",
+      }).REDIS_URL,
+    ).toBe("redis://localhost:6379");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("rejeita protocolo fora da lista e não mostra o valor", () => {
+    const secretDb = "mysql://lol:super-secret@localhost:3306/lol";
+    const secretRedis = "http://lol:super-secret@localhost:6379";
+    expect(() => parseServerEnv({ ...validEnv, DATABASE_URL: secretDb })).toThrow(/DATABASE_URL/);
+    expect(() => parseServerEnv({ ...validEnv, REDIS_URL: secretRedis })).toThrow(/REDIS_URL/);
+    expect(() => parseServerEnv({ ...validEnv, RIOT_LIMIT_REDIS_URL: secretRedis })).toThrow(
+      /RIOT_LIMIT_REDIS_URL/,
+    );
+    for (const env of [
+      { ...validEnv, DATABASE_URL: secretDb },
+      { ...validEnv, REDIS_URL: secretRedis },
+      { ...validEnv, RIOT_LIMIT_REDIS_URL: secretRedis },
+    ]) {
+      try {
+        parseServerEnv(env);
+      } catch (error) {
+        expect(String(error)).not.toMatch(/super-secret|mysql:\/\/|http:\/\//);
+      }
+    }
+  });
+
   it("rejeita região fora do registro", () => {
     expect(() => parseServerEnv({ ...validEnv, INGEST_REGIONS: "br1,xx9" })).toThrow(
       /INGEST_REGIONS/,

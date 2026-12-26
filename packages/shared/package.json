@@ -10,6 +10,7 @@
     "./roles": "./src/roles.ts",
     "./stats": "./src/stats.ts",
     "./patch": "./src/patch.ts",
+    "./queues": "./src/queues.ts",
     "./env": "./src/env.ts"
   },
   "scripts": {
