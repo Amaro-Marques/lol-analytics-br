@@ -1,7 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { PatchHighlights } from "./patch-highlights";
+import { PatchHighlights, PatchHighlightsLoading } from "./patch-highlights";
 
 vi.mock("next/link", () => ({
   default: ({ href, children }: { readonly href: string; readonly children?: ReactNode }) =>
@@ -52,6 +52,21 @@ describe("carga das artes da home", () => {
     expect(splashes[0]).toContain('data-loading="eager" data-priority="high"');
     for (const other of splashes.slice(1)) {
       expect(other).toContain('data-loading="lazy" data-priority="auto"');
+    }
+  });
+});
+
+describe("grade dos destaques em 2 colunas", () => {
+  const items = (html: string) => html.match(/<li[^>]*>/g) ?? [];
+
+  it("alarga só o primeiro cartão, no esqueleto e na lista ímpar", async () => {
+    for (const html of [
+      renderToStaticMarkup(PatchHighlightsLoading()),
+      renderToStaticMarkup(await PatchHighlights()),
+    ]) {
+      const [first, ...others] = items(html);
+      expect(first).toContain("sm:col-span-2 lg:col-span-1");
+      for (const other of others) expect(other).not.toContain("col-span");
     }
   });
 });

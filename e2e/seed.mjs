@@ -55,5 +55,14 @@ for (const role of ["TOP", "JUNGLE", "BOTTOM", "UTILITY"]) {
     )
   `;
 }
+// Um campeão com partidas numa posição só, abaixo da amostra: serve para a rota sem dados e não
+// muda os destaques da home.
+await sql`
+  insert into champion_role_stats (
+    region, patch, role, champion_id, games, wins, win_rate, pick_rate, wilson_lower
+  ) values (
+    'br1', '16.99', 'UTILITY', 267, 5, 3, 0.6000, 0.0010, null
+  )
+`;
 await sql.end({ timeout: 5 });
 console.log("Banco de E2E semeado: patch 16.99, campeão 103 no meio, 400 jogos.");

@@ -31,6 +31,7 @@ import {
   roleFromLane,
   tierListHref,
 } from "@/lib/meta-routes";
+import { NOT_FOUND_METADATA } from "@/lib/not-found-metadata";
 import {
   championBuildsFrom,
   championSkillsFrom,
@@ -64,13 +65,29 @@ function single(value: string | string[] | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** A query que a página de campeão mantém: a build e a ordem escolhidas. */
+function championQuery(sort: BuildSort, build: string | undefined): URLSearchParams {
+  const query = new URLSearchParams();
+  if (sort !== DEFAULT_BUILD_SORT) query.set("ordem", sort);
+  if (build !== undefined) query.set("build", build);
+  return query;
+}
+
+function isUnknownLane(lane: readonly string[] | undefined): boolean {
+  if (lane === undefined) return false;
+  return lane.length > 1 || (lane[0] !== undefined && roleFromLane(lane[0]) === undefined);
+}
+
 export async function generateMetadata({ params }: ChampionPageProps): Promise<Metadata> {
   const { champion: param, lane } = await params;
+  // Os mesmos casos em que a página responde 404.
+  if (isUnknownLane(lane)) return NOT_FOUND_METADATA;
   const region = getDefaultRegion();
-  const patch = (await patchInUse(region))?.patch ?? null;
-  const champions =
-    patch === null ? new Map<number, ChampionInfo>() : await loadChampionIndex(patch);
+  const patch = (await patchInUse(region))?.patch;
+  if (patch === undefined) return NOT_FOUND_METADATA;
+  const champions = await loadChampionIndex(patch);
   const resolved = resolveChampion(param, champions);
+  if (resolved === null && champions.size > 0) return NOT_FOUND_METADATA;
   const name =
     (resolved === null ? undefined : champions.get(resolved.id)?.name) ?? `Campeão ${param}`;
   const role = roleFromLane(lane?.[0]);
@@ -85,9 +102,8 @@ export async function generateMetadata({ params }: ChampionPageProps): Promise<M
 export default async function ChampionPage({ params, searchParams }: ChampionPageProps) {
   const { champion: param, lane } = await params;
   // Rota a mais, ou desconhecida, é 404: não depende de banco.
-  if (lane !== undefined && lane.length > 1) notFound();
+  if (isUnknownLane(lane)) notFound();
   const laneParam = lane?.[0];
-  if (laneParam !== undefined && roleFromLane(laneParam) === undefined) notFound();
 
   // O campeão é resolvido antes do Suspense: depois que o esqueleto começa a ser enviado o status
   // já é 200, e um nome que não existe precisa responder 404. São duas leituras com cache.
@@ -105,44 +121,59 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
     notFound();
   }
 
+  // Endereço canônico: nome do campeão e rota curta. Apelidos, ids e ?posicao= são redirecionados
+  // de vez (308), também antes do Suspense e sem olhar as partidas (ADR 046).
+  const { posicao, build, ordem } = await searchParams;
+  const requestedRole = roleFromLane(laneParam ?? single(posicao));
+  const canonicalLane = requestedRole === undefined ? undefined : laneSlug(requestedRole);
+  const sort = parseBuildSort(single(ordem));
+  const buildParam = single(build);
+  if (param !== resolved.slug || posicao !== undefined || laneParam !== canonicalLane) {
+    permanentRedirect(
+      championHref(
+        resolved.id,
+        champions.get(resolved.id),
+        requestedRole,
+        championQuery(sort, buildParam),
+      ),
+    );
+  }
+
   return (
     <Suspense fallback={<ChampionPageLoading />}>
       <ChampionContent
-        param={param}
-        laneParam={laneParam}
-        searchParams={searchParams}
+        championId={resolved.id}
+        requestedRole={requestedRole}
+        sort={sort}
+        buildParam={buildParam}
         region={region}
         inUse={inUse}
         champions={champions}
-        resolved={resolved}
       />
     </Suspense>
   );
 }
 
-interface ChampionContentProps extends Pick<ChampionPageProps, "searchParams"> {
-  readonly param: string;
-  readonly laneParam: string | undefined;
+interface ChampionContentProps {
+  readonly championId: number;
+  readonly requestedRole: string | undefined;
+  readonly sort: BuildSort;
+  readonly buildParam: string | undefined;
   readonly region: ReturnType<typeof getDefaultRegion>;
   readonly inUse: NonNullable<Awaited<ReturnType<typeof patchInUse>>>;
   readonly champions: ReadonlyMap<number, ChampionInfo>;
-  readonly resolved: NonNullable<ReturnType<typeof resolveChampion>>;
 }
 
 async function ChampionContent({
-  param,
-  laneParam,
-  searchParams,
+  championId,
+  requestedRole,
+  sort,
+  buildParam,
   region,
   inUse,
   champions,
-  resolved,
 }: ChampionContentProps) {
-  const { posicao, build: buildParam, ordem } = await searchParams;
-  const legacyLane = single(posicao);
-  const requestedRole = roleFromLane(laneParam ?? legacyLane);
   const { patch } = inUse;
-  const championId = resolved.id;
   const info: ChampionInfo | undefined = champions.get(championId);
 
   const [allRows, buildRows, abilities, items, trees, spells] = await Promise.all([
@@ -166,24 +197,10 @@ async function ChampionContent({
     requestedRole !== undefined && ownRows.some((row) => row.role === requestedRole);
   const role = roleAvailable ? requestedRole : mostPlayed;
 
-  const sort = parseBuildSort(single(ordem));
-  const linkQuery = (nextSort: BuildSort, build: string | undefined) => {
-    const query = new URLSearchParams();
-    if (nextSort !== DEFAULT_BUILD_SORT) query.set("ordem", nextSort);
-    if (build !== undefined) query.set("build", build);
-    return query;
-  };
-
-  // Endereço canônico: nome do campeão e rota curta. Apelidos, ids e ?posicao= são redirecionados
-  // de vez; uma rota sem dados do campeão volta para a mais jogada, sem redirecionamento fixo.
+  // Uma rota sem dados do campeão volta para a mais jogada. Depende das partidas, que mudam: aqui o
+  // esqueleto já foi enviado, e não é redirecionamento fixo, que o navegador guardaria.
   if (requestedRole !== undefined && !roleAvailable) {
-    redirect(championHref(championId, info, undefined, linkQuery(sort, undefined)));
-  }
-  const canonicalLane = requestedRole === undefined ? undefined : laneSlug(requestedRole);
-  if (param !== resolved.slug || legacyLane !== undefined || laneParam !== canonicalLane) {
-    permanentRedirect(
-      championHref(championId, info, requestedRole, linkQuery(sort, single(buildParam))),
-    );
+    redirect(championHref(championId, info, undefined, championQuery(sort, undefined)));
   }
 
   const roleRows = tierRows(allRows.filter((row) => row.role === role));
@@ -200,10 +217,10 @@ async function ChampionContent({
     sort,
   );
   const skills = championSkillsFrom(roleOptions);
-  const selected = selectedBuild(builds, single(buildParam));
+  const selected = selectedBuild(builds, buildParam);
   // Os links da página levam sempre a rota, para a escolha de build não perder a posição.
   const hrefFor: BuildHref = ({ sort: nextSort, build }) =>
-    championHref(championId, info, role, linkQuery(nextSort, build));
+    championHref(championId, info, role, championQuery(nextSort, build));
 
   return (
     <main id="conteudo" className={`${mainBaseClass} gap-6`}>

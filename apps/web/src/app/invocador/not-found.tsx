@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { RiotIdSearch } from "@/components/riot-id-search";
 import { linkClass, mainClass, pageTitleClass, panelClass, textTargetClass } from "@/components/ui";
+import { NOT_FOUND_METADATA } from "@/lib/not-found-metadata";
+
+export const metadata = NOT_FOUND_METADATA;
 
 /** Endereço de invocador que não dá para atender: Riot ID fora do formato ou região desconhecida. */
 export default function InvocadorNotFound() {

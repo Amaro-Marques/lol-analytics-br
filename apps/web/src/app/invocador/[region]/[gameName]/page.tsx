@@ -1,4 +1,7 @@
 import { notFound } from "next/navigation";
+import { NOT_FOUND_METADATA } from "@/lib/not-found-metadata";
+
+export const metadata = NOT_FOUND_METADATA;
 
 /**
  * Endereço sem a tag, comum quando alguém digita "Nome#TAG" na barra do navegador: o que vem

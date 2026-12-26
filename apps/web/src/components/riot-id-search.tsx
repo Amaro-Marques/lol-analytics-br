@@ -49,7 +49,14 @@ export function RiotIdSearch({
       // Buscar /busca antes do envio gastaria o teto por visitante sem ninguém ter pedido.
       prefetch={false}
       role="search"
-      aria-label={destination === "ao-vivo" ? "Buscar partida ao vivo" : "Buscar invocador"}
+      // A barra está em toda página: o nome dela não pode repetir o da busca grande da mesma tela.
+      aria-label={
+        !hero
+          ? "Busca rápida de invocador"
+          : destination === "ao-vivo"
+            ? "Buscar partida ao vivo"
+            : "Buscar invocador"
+      }
       className={hero ? "flex flex-col gap-3" : "flex w-full items-center gap-2"}
     >
       {destination === "ao-vivo" ? <input type="hidden" name="destino" value="ao-vivo" /> : null}
