@@ -153,10 +153,13 @@ describe("purge de partidas brutas", () => {
         },
       },
       enqueue: async () => undefined,
+      enqueueMany: async () => undefined,
       config: DEFAULT_INGEST_CONFIG,
       minTier: "DIAMOND",
       now: () => new Date(),
       itemGroups: ITEMS,
+      regions: new Set(["br1"]),
+      log: { warn: () => undefined },
     };
     const result = await handleMatch(deps, { region: "br1", matchId: "BR1_LATE", depth: 0 });
     expect(result).toEqual({ status: "skipped", reason: "purged-patch" });

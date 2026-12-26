@@ -13,6 +13,8 @@ import {
   findMatchesWithoutSkillOrder,
   getIngestionCursor,
   getLastFetchedAt,
+  getLastFetchedAtMany,
+  listParticipantPuuidsForMatches,
   markFetched,
   MATCH_IDS_KIND,
   PURGED_AGGREGATE_CURSOR,
@@ -291,5 +293,40 @@ describe("ingestion_state", () => {
     expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "puuid-1")).toEqual(
       new Date("2026-12-05T10:00:00Z"),
     );
+  });
+});
+
+describe("consultas em lote", () => {
+  it("lista vazia não devolve participantes nem marcos", async () => {
+    const db = await createTestDb();
+    expect(await listParticipantPuuidsForMatches(db, [])).toEqual([]);
+    expect(await getLastFetchedAtMany(db, "br1", MATCH_IDS_KIND, [])).toEqual(new Map());
+  });
+
+  it("mantém a ordem das partidas pedidas e, em cada uma, o puuid", async () => {
+    const db = await createTestDb();
+    await saveMatch(db, { ...match, matchId: "BR1_A" }, [
+      { ...participant, matchId: "BR1_A", puuid: "z" },
+      { ...participant, matchId: "BR1_A", puuid: "a" },
+    ]);
+    await saveMatch(db, { ...match, matchId: "BR1_B" }, [
+      { ...participant, matchId: "BR1_B", puuid: "m" },
+    ]);
+
+    expect(await listParticipantPuuidsForMatches(db, ["BR1_B", "BR1_A"])).toEqual([
+      { matchId: "BR1_B", puuid: "m" },
+      { matchId: "BR1_A", puuid: "a" },
+      { matchId: "BR1_A", puuid: "z" },
+    ]);
+  });
+
+  it("lê vários marcos e omite o escopo que nunca foi coletado", async () => {
+    const db = await createTestDb();
+    const at = new Date("2026-12-05T10:00:00Z");
+    await markFetched(db, "br1", MATCH_IDS_KIND, "p1|1", at);
+
+    const found = await getLastFetchedAtMany(db, "br1", MATCH_IDS_KIND, ["p1|1", "p2|1"]);
+    expect(found.get("p1|1")).toEqual(at);
+    expect(found.has("p2|1")).toBe(false);
   });
 });

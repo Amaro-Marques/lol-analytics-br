@@ -89,6 +89,7 @@ Todas estão documentadas em [.env.example](.env.example). São validadas com Zo
   - A primeira região da lista é o padrão do `/meta` e dos formulários de busca. Ela também define o nome da região exibido na home, no `/meta`, na página de campeão e nos metadados: com `br1` aparece "Brasil"; com `kr,br1`, "Coreia do Sul".
   - Id desconhecido, id desligado (cluster `sea`: `oc1`, `ph2`, `sg2`, `th2`, `tw2`, `vn2`) ou valor vazio: o boot falha com erro que cita `INGEST_REGIONS`.
   - Perfil e partida ao vivo de região fora da lista respondem 404, sem chamar a Riot. Na busca, região cadastrada mas não servida mostra "Região ainda não disponível"; id desconhecido mostra "Região indisponível".
+  - O worker ignora job de região fora da lista e, no boot, remove os agendadores `seed-*` e `aggregate-*` das regiões retiradas.
 - `INGEST_MIN_TIER`: elo mínimo para a ingestão (padrão `DIAMOND`).
 - `LIVE_GAME_ENABLED`: liga a página de partida ao vivo (padrão `false`).
 - `LIVE_GAME_STATS_ENABLED`: liga as estatísticas recentes, a maestria e as marcas por jogador (duo, sequência, main, autofill...) na partida ao vivo (padrão `false`). Elas não estão no cliente da partida: manter `false` em produção até a Riot aprovar esse uso (decisões 023 e 024).

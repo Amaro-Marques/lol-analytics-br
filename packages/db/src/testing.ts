@@ -17,3 +17,23 @@ export async function createTestDatabase(): Promise<Database> {
   await migrate(db, { migrationsFolder });
   return db;
 }
+
+/** Igual ao banco de teste, e registra cada consulta depois das migrations. */
+export async function createTestDatabaseWithQueries(): Promise<{
+  db: Database;
+  queries: string[];
+}> {
+  const client = new PGlite();
+  const queries: string[] = [];
+  const db = drizzle(client, {
+    schema,
+    logger: {
+      logQuery(query: string) {
+        queries.push(query);
+      },
+    },
+  });
+  await migrate(db, { migrationsFolder });
+  queries.length = 0;
+  return { db, queries };
+}

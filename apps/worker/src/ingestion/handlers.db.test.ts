@@ -1,6 +1,6 @@
 import type { LeagueEntryDto } from "@lol/riot/schemas";
 import { RiotApiError } from "@lol/riot/errors";
-import { createTestDatabase } from "@lol/db/testing";
+import { createTestDatabase, createTestDatabaseWithQueries } from "@lol/db/testing";
 import {
   type Database,
   findExistingMatchIds,
@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_INGEST_CONFIG } from "../config";
 import type { IngestJob } from "./jobs";
 import {
+  expandStoredMatches,
   type HandlerDeps,
   handleMatch,
   handleMatchIds,
@@ -67,10 +68,15 @@ async function harness(riot: Partial<IngestRiot>, minTier: HandlerDeps["minTier"
     enqueue: async (job) => {
       jobs.push(job);
     },
+    enqueueMany: async (batch) => {
+      jobs.push(...batch);
+    },
     config,
     minTier,
     now: () => clock.current,
     itemGroups: async () => null,
+    regions: new Set(["br1"]),
+    log: { warn: () => undefined },
   };
   return { deps, db, jobs, clock } satisfies Harness;
 }
@@ -233,16 +239,16 @@ describe("handleMatchIds", () => {
     const markedDuringEnqueue: Array<Date | null> = [];
     const ordering: HandlerDeps = {
       ...deps,
-      enqueue: async (job) => {
+      enqueueMany: async (batch) => {
         markedDuringEnqueue.push(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0"));
-        jobs.push(job);
+        jobs.push(...batch);
       },
     };
 
     const result = await handleMatchIds(ordering, { region: "br1", puuid: "s1", depth: 0 });
 
     expect(result).toEqual({ status: "queued", found: 2, queued: 2 });
-    expect(markedDuringEnqueue).toEqual([null, null]);
+    expect(markedDuringEnqueue).toEqual([null]);
     expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toEqual(deps.now());
   });
 
@@ -250,20 +256,17 @@ describe("handleMatchIds", () => {
     const { deps, db, jobs } = await harness({
       getMatchIds: async () => ["BR1_2", "BR1_3"],
     });
-    let calls = 0;
     const failing: HandlerDeps = {
       ...deps,
-      enqueue: async (job) => {
-        calls += 1;
-        if (calls === 2) throw new Error("fila recusou o job");
-        jobs.push(job);
+      enqueueMany: async () => {
+        throw new Error("fila recusou o job");
       },
     };
 
     await expect(handleMatchIds(failing, { region: "br1", puuid: "s1", depth: 0 })).rejects.toThrow(
       "fila recusou o job",
     );
-    expect(jobs).toHaveLength(1);
+    expect(jobs).toHaveLength(0);
     expect(await getLastFetchedAt(db, "br1", MATCH_IDS_KIND, "s1|0")).toBeNull();
   });
 
@@ -468,5 +471,113 @@ describe("handleMatch", () => {
 
     expect(result).toEqual({ status: "skipped", reason: "fila 440 fora do escopo" });
     expect(await findExistingMatchIds(db, ["BR1_3000000001"])).toEqual(new Set());
+  });
+});
+
+async function countingDatabase(): Promise<{ db: Database; queries: string[] }> {
+  return createTestDatabaseWithQueries();
+}
+
+async function saveStoredMatch(
+  db: Database,
+  matchId: string,
+  puuids: readonly string[],
+): Promise<void> {
+  await saveMatch(
+    db,
+    {
+      matchId,
+      region: "br1",
+      queueId: 420,
+      patch: "16.23",
+      gameVersion: "16.23.1",
+      durationSeconds: 1800,
+      startedAt: new Date("2026-12-01T00:00:00Z"),
+      winnerTeamId: 100,
+    },
+    puuids.map((puuid, index) => ({
+      matchId,
+      region: "br1",
+      patch: "16.23",
+      puuid,
+      teamId: index === 0 ? 100 : 200,
+      championId: 266,
+      role: "TOP",
+      spells: [4, 14],
+      runes: { primary: [8005], secondary: [8126] },
+      items: [3078, 3047, 0, 0, 0, 0, 3340],
+      win: index === 0,
+    })),
+  );
+}
+
+describe("expandStoredMatches", () => {
+  it("não aumenta o número de consultas quando há mais partidas, até 500 jogadores", async () => {
+    const one = await countingDatabase();
+    const many = await countingDatabase();
+    const oneJobs: IngestJob[] = [];
+    const manyJobs: IngestJob[] = [];
+    const base = (await harness({})).deps;
+
+    await saveStoredMatch(one.db, "BR1_Q1", ["a1", "a2"]);
+    for (let index = 0; index < 20; index += 1) {
+      await saveStoredMatch(many.db, `BR1_Q${index}`, [`p${index}a`, `p${index}b`]);
+    }
+    one.queries.length = 0;
+    many.queries.length = 0;
+
+    const now = new Date("2026-12-05T12:00:00Z");
+    await expandStoredMatches(
+      {
+        ...base,
+        db: one.db,
+        enqueueMany: async (batch) => {
+          oneJobs.push(...batch);
+        },
+      },
+      "br1",
+      ["BR1_Q1"],
+      1,
+      now,
+    );
+    await expandStoredMatches(
+      {
+        ...base,
+        db: many.db,
+        enqueueMany: async (batch) => {
+          manyJobs.push(...batch);
+        },
+      },
+      "br1",
+      Array.from({ length: 20 }, (_, index) => `BR1_Q${index}`),
+      1,
+      now,
+    );
+
+    expect(oneJobs).toHaveLength(2);
+    expect(manyJobs).toHaveLength(40);
+    expect(many.queries.length).toBe(one.queries.length);
+    expect(one.queries.length).toBeGreaterThan(0);
+  });
+
+  it("lista vazia não consulta nem enfileira", async () => {
+    const { db, queries } = await countingDatabase();
+    const jobs: IngestJob[] = [];
+    const base = (await harness({})).deps;
+    await expandStoredMatches(
+      {
+        ...base,
+        db,
+        enqueueMany: async (batch) => {
+          jobs.push(...batch);
+        },
+      },
+      "br1",
+      [],
+      1,
+      new Date("2026-12-05T12:00:00Z"),
+    );
+    expect(queries).toEqual([]);
+    expect(jobs).toEqual([]);
   });
 });

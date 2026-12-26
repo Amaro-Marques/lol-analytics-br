@@ -125,6 +125,49 @@ export async function listParticipantPuuids(db: Database, matchId: string): Prom
   return rows.map((row) => row.puuid);
 }
 
+/** Teto de ids por consulta e por lote da fila. Igual ao `WRITE_CHUNK` do worker. */
+const IN_CHUNK = 500;
+
+function chunk<T>(items: readonly T[], size = IN_CHUNK): T[][] {
+  const groups: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    groups.push(items.slice(index, index + size));
+  }
+  return groups;
+}
+
+/**
+ * Participantes de várias partidas. A ordem é a das partidas pedidas e, dentro de cada uma,
+ * o puuid. Lista vazia não consulta. Blocos de 500 ids.
+ */
+export async function listParticipantPuuidsForMatches(
+  db: Database,
+  matchIds: readonly string[],
+): Promise<Array<{ matchId: string; puuid: string }>> {
+  if (matchIds.length === 0) return [];
+
+  const byMatch = new Map<string, string[]>();
+  for (const group of chunk(matchIds)) {
+    const rows = await db
+      .select({ matchId: matchParticipants.matchId, puuid: matchParticipants.puuid })
+      .from(matchParticipants)
+      .where(inArray(matchParticipants.matchId, [...group]));
+    for (const row of rows) {
+      const list = byMatch.get(row.matchId);
+      if (list === undefined) byMatch.set(row.matchId, [row.puuid]);
+      else list.push(row.puuid);
+    }
+  }
+
+  const ordered: Array<{ matchId: string; puuid: string }> = [];
+  for (const matchId of matchIds) {
+    const puuids = byMatch.get(matchId) ?? [];
+    puuids.sort();
+    for (const puuid of puuids) ordered.push({ matchId, puuid });
+  }
+  return ordered;
+}
+
 /** Devolve, entre os ids informados, os que já estão gravados. */
 export async function findExistingMatchIds(
   db: Database,
@@ -197,6 +240,35 @@ export async function getLastFetchedAt(
     )
     .limit(1);
   return rows[0]?.updatedAt ?? null;
+}
+
+/**
+ * Última coleta de vários escopos da mesma região e tipo. Escopo sem marco não entra no mapa.
+ * Lista vazia não consulta. Blocos de 500 escopos.
+ */
+export async function getLastFetchedAtMany(
+  db: Database,
+  region: string,
+  kind: string,
+  scopes: readonly string[],
+): Promise<Map<string, Date>> {
+  const found = new Map<string, Date>();
+  if (scopes.length === 0) return found;
+
+  for (const group of chunk(scopes)) {
+    const rows = await db
+      .select({ scope: ingestionState.scope, updatedAt: ingestionState.updatedAt })
+      .from(ingestionState)
+      .where(
+        and(
+          eq(ingestionState.region, region),
+          eq(ingestionState.kind, kind),
+          inArray(ingestionState.scope, [...group]),
+        ),
+      );
+    for (const row of rows) found.set(row.scope, row.updatedAt);
+  }
+  return found;
 }
 
 /** Registra que a região/escopo foi coletado em `at`. */

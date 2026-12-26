@@ -11,7 +11,9 @@ import type { HandlerDeps } from "./ingestion/handlers";
 import { createMetrics } from "./metrics";
 import {
   createEnqueue,
+  createEnqueueMany,
   createIngestQueue,
+  removeWithdrawnRegionSchedulers,
   scheduleAggregation,
   scheduleSeeds,
   startIngestWorker,
@@ -44,17 +46,21 @@ async function main(): Promise<void> {
   });
   const queue = createIngestQueue(connection);
   const enqueue = createEnqueue(queue);
+  const regions = new Set(env.INGEST_REGIONS);
 
   const deps: HandlerDeps = {
     db,
     riot,
     enqueue,
+    enqueueMany: createEnqueueMany(queue),
     config,
     minTier: env.INGEST_MIN_TIER,
     now: () => new Date(),
     itemGroups: createItemGroupsLoader((patch, error) => {
       logger.warn({ patch, err: error }, "Data Dragon indisponível; builds do patch mantidas");
     }),
+    regions,
+    log: logger,
   };
 
   const worker = startIngestWorker({
@@ -64,6 +70,7 @@ async function main(): Promise<void> {
     metrics,
     logger,
   });
+  await removeWithdrawnRegionSchedulers(queue, regions);
   await scheduleSeeds(queue, env.INGEST_REGIONS, config.seedIntervalMs);
   await scheduleAggregation(queue, env.INGEST_REGIONS, config.aggregateIntervalMs);
   // O agendador só cria o primeiro job após um intervalo: um job imediato deixa dados disponíveis

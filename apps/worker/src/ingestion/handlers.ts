@@ -9,7 +9,9 @@ import {
   findExistingMatchIds,
   getIngestionCursor,
   getLastFetchedAt,
+  getLastFetchedAtMany,
   listParticipantPuuids,
+  listParticipantPuuidsForMatches,
   markFetched,
   MATCH_IDS_KIND,
   PURGED_AGGREGATE_CURSOR,
@@ -30,16 +32,25 @@ export type IngestRiot = Pick<
   "getLeagueEntries" | "getApexLeague" | "getMatchIds" | "getMatch" | "getMatchTimeline"
 >;
 
+export interface HandlerLog {
+  warn(fields: Record<string, unknown>, message: string): void;
+}
+
 export interface HandlerDeps {
   readonly db: Database;
   readonly riot: IngestRiot;
   readonly enqueue: (job: IngestJob) => Promise<void>;
+  /** Enfileira vários jobs de uma vez. Lista vazia não chama a fila. */
+  readonly enqueueMany: (jobs: readonly IngestJob[]) => Promise<void>;
   readonly config: IngestConfig;
   /** Elo mínimo configurado em `INGEST_MIN_TIER`. */
   readonly minTier: Tier;
   readonly now: () => Date;
   /** Itens completos e botas do patch, que a agregação de builds usa. */
   readonly itemGroups: ItemGroupsLoader;
+  /** Regiões de `INGEST_REGIONS`. Job de outra região é ignorado. */
+  readonly regions: ReadonlySet<RegionId>;
+  readonly log: HandlerLog;
 }
 
 const SOLO_QUEUE = "RANKED_SOLO_5x5";
@@ -68,32 +79,37 @@ function isFresh(last: Date | null, now: Date, refreshAfterMs: number): boolean 
  * Enfileira a coleta de ids dos participantes já gravados. Pula quem está fresco nesta
  * profundidade, para não chamar `getMatchIds` de novo dentro da janela.
  */
-async function expandStoredMatches(
+export async function expandStoredMatches(
   deps: HandlerDeps,
   region: RegionId,
   matchIds: readonly string[],
   childDepth: number,
   now: Date,
 ): Promise<void> {
+  if (matchIds.length === 0) return;
+
+  const participants = await listParticipantPuuidsForMatches(deps.db, matchIds);
   const seen = new Set<string>();
-  for (const matchId of matchIds) {
-    const puuids = await listParticipantPuuids(deps.db, matchId);
-    for (const puuid of puuids) {
-      if (seen.has(puuid)) continue;
-      seen.add(puuid);
-      const last = await getLastFetchedAt(
-        deps.db,
-        region,
-        MATCH_IDS_KIND,
-        matchIdsScope(puuid, childDepth),
-      );
-      if (isFresh(last, now, deps.config.refreshAfterMs)) continue;
-      await deps.enqueue({
-        name: "match-ids",
-        data: { region, puuid, depth: childDepth },
-      });
-    }
+  const candidates: string[] = [];
+  for (const { puuid } of participants) {
+    if (seen.has(puuid)) continue;
+    seen.add(puuid);
+    candidates.push(puuid);
   }
+  if (candidates.length === 0) return;
+
+  const scopes = candidates.map((puuid) => matchIdsScope(puuid, childDepth));
+  const fetched = await getLastFetchedAtMany(deps.db, region, MATCH_IDS_KIND, scopes);
+  const jobs: IngestJob[] = [];
+  for (const puuid of candidates) {
+    const last = fetched.get(matchIdsScope(puuid, childDepth)) ?? null;
+    if (isFresh(last, now, deps.config.refreshAfterMs)) continue;
+    jobs.push({
+      name: "match-ids",
+      data: { region, puuid, depth: childDepth },
+    });
+  }
+  await deps.enqueueMany(jobs);
 }
 
 /** Elos a semear: do mínimo configurado até Challenger. */
@@ -180,9 +196,12 @@ export async function handleSeed(deps: HandlerDeps, region: RegionId): Promise<S
 
   for (const group of chunk(players)) await upsertPlayers(deps.db, group);
   for (const group of chunk(ranks)) await upsertRanks(deps.db, group);
-  for (const puuid of seeds.keys()) {
-    await deps.enqueue({ name: "match-ids", data: { region, puuid, depth: 0 } });
-  }
+  await deps.enqueueMany(
+    [...seeds.keys()].map((puuid) => ({
+      name: "match-ids" as const,
+      data: { region, puuid, depth: 0 },
+    })),
+  );
 
   return { players: seeds.size, withoutPuuid };
 }
@@ -229,12 +248,12 @@ export async function handleMatchIds(
 
   const existing = await findExistingMatchIds(deps.db, ids);
   const missing = ids.filter((matchId) => !existing.has(matchId));
-  for (const matchId of missing) {
-    await deps.enqueue({
-      name: "match",
+  await deps.enqueueMany(
+    missing.map((matchId) => ({
+      name: "match" as const,
       data: { region: input.region, matchId, depth: input.depth },
-    });
-  }
+    })),
+  );
   // Partida já gravada por um nível mais fundo não pede o detalhe de novo. Se esta profundidade
   // ainda expande, os participantes que não estão frescos no nível filho entram na fila.
   const childDepth = input.depth + 1;
@@ -336,12 +355,12 @@ async function expandParticipants(
   const childDepth = input.depth + 1;
   const expanded = childDepth <= deps.config.maxDepth;
   if (expanded) {
-    for (const puuid of puuids) {
-      await deps.enqueue({
-        name: "match-ids",
+    await deps.enqueueMany(
+      puuids.map((puuid) => ({
+        name: "match-ids" as const,
         data: { region: input.region, puuid, depth: childDepth },
-      });
-    }
+      })),
+    );
   }
   return expanded;
 }
