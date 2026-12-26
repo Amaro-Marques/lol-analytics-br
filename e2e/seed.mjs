@@ -45,5 +45,15 @@ await sql`
     'br1', '16.99', 'MIDDLE', 103, 400, 220, 0.5500, 0.2500, 0.5100
   )
 `;
+// As outras posições, com poucos jogos, só para as abas de posição existirem em tela estreita.
+for (const role of ["TOP", "JUNGLE", "BOTTOM", "UTILITY"]) {
+  await sql`
+    insert into champion_role_stats (
+      region, patch, role, champion_id, games, wins, win_rate, pick_rate, wilson_lower
+    ) values (
+      'br1', '16.99', ${role}, 103, 40, 20, 0.5000, 0.0200, 0.3500
+    )
+  `;
+}
 await sql.end({ timeout: 5 });
 console.log("Banco de E2E semeado: patch 16.99, campeão 103 no meio, 400 jogos.");
