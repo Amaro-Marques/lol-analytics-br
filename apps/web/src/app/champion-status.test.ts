@@ -54,6 +54,19 @@ describe("status da página de campeão", () => {
     await expect(open("103")).resolves.toBeDefined();
   });
 
+  it("com o índice vazio, um nome na URL é erro da página, não 404", async () => {
+    mocks.loadChampionIndex.mockResolvedValue(new Map());
+
+    for (const failure of [open("ahri"), open("ahri", ["mid"])]) {
+      const error = await failure.then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toMatchObject(notFound);
+    }
+  });
+
   it("responde 404 quando o banco ainda não tem patch", async () => {
     mocks.patchInUse.mockResolvedValue(null);
 

@@ -92,7 +92,12 @@ export default async function ChampionPage({ params, searchParams }: ChampionPag
   // O índice de campeões traduz o nome da URL no id.
   const champions = await loadChampionIndex(inUse.patch);
   const resolved = resolveChampion(param, champions);
-  if (resolved === null) notFound();
+  if (resolved === null) {
+    // Índice vazio é o Data Dragon fora, e não dá para saber se o nome existe: vira a página de
+    // erro. Um 404 aqui diria que o campeão não existe.
+    if (champions.size === 0) throw new Error("Índice de campeões indisponível");
+    notFound();
+  }
 
   return (
     <Suspense fallback={<ChampionPageLoading />}>
