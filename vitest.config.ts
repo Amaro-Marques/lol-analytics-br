@@ -13,6 +13,7 @@ const allTests = ["packages/*/src/**/*.test.ts", "apps/*/src/**/*.test.ts"];
  */
 const pgliteTests = ["packages/*/src/**/*.db.test.ts", "apps/*/src/**/*.db.test.ts"];
 const redisTests = ["packages/*/src/**/*.redis.test.ts", "apps/*/src/**/*.redis.test.ts"];
+const pgTests = ["packages/*/src/**/*.pg.test.ts", "apps/*/src/**/*.pg.test.ts"];
 
 const redisUrl = process.env.REDIS_TEST_URL;
 if ((redisUrl === undefined || redisUrl === "") && process.env.CI) {
@@ -20,6 +21,11 @@ if ((redisUrl === undefined || redisUrl === "") && process.env.CI) {
 }
 if (redisUrl === undefined || redisUrl === "") {
   console.warn("REDIS_TEST_URL ausente; projeto redis de fora");
+}
+
+const pgUrl = process.env.PG_TEST_URL;
+if (pgUrl === undefined || pgUrl === "") {
+  console.warn("PG_TEST_URL ausente; projeto pg de fora");
 }
 
 export default defineConfig({
@@ -40,7 +46,7 @@ export default defineConfig({
           name: "unit",
           environment: "node",
           include: allTests,
-          exclude: [...pgliteTests, ...redisTests],
+          exclude: [...pgliteTests, ...redisTests, ...pgTests],
         },
       },
       {
@@ -60,6 +66,19 @@ export default defineConfig({
                 name: "redis",
                 environment: "node" as const,
                 include: redisTests,
+                testTimeout: 30_000,
+              },
+            },
+          ]
+        : []),
+      ...(pgUrl
+        ? [
+            {
+              extends: true,
+              test: {
+                name: "pg",
+                environment: "node" as const,
+                include: pgTests,
                 testTimeout: 30_000,
               },
             },

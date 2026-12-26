@@ -124,10 +124,21 @@ function assertRiotBaseUrl(value: string, e2e: boolean, ctx: z.RefinementCtx): v
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 
 /**
+ * E2E=1 não vale na Vercel. A mensagem cita só os nomes das variáveis.
+ * Não usa NODE_ENV: o e2e do CI sobe com `next start`, que é production.
+ */
+export function assertE2eNotOnVercel(source: Readonly<Record<string, string | undefined>>): void {
+  if (source.E2E?.trim() === "1" && source.VERCEL?.trim() === "1") {
+    throw new Error("E2E e VERCEL não podem estar ligados juntos");
+  }
+}
+
+/**
  * Valida o ambiente no boot. Lança erro com a lista de problemas, para falhar cedo
  * em vez de quebrar numa requisição qualquer.
  */
 export function parseServerEnv(source: Readonly<Record<string, string | undefined>>): ServerEnv {
+  assertE2eNotOnVercel(source);
   const result = serverEnvSchema.safeParse(source);
   if (!result.success) {
     const detalhes = result.error.issues

@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const nextBin = path.join(root, "apps/web/node_modules/next/dist/bin/next");
-const bootPort = "3199";
+const bootPort = "3299";
 const bootTimeoutMs = 30_000;
 
 function stopChild(child: ChildProcess): void {
@@ -56,6 +56,58 @@ test("next start encerra quando INGEST_REGIONS é inválida", async () => {
 
     expect(exitCode).toBe(1);
     expect(output).toMatch(/INGEST_REGIONS/);
+    const apiKey = process.env.RIOT_API_KEY;
+    if (apiKey) {
+      expect(output).not.toContain(apiKey);
+    }
+  } finally {
+    stopChild(child);
+  }
+});
+
+test("next start encerra quando E2E=1 e VERCEL=1", async () => {
+  const child = spawn(
+    process.execPath,
+    [nextBin, "start", "--hostname", "127.0.0.1", "--port", bootPort],
+    {
+      cwd: path.join(root, "apps/web"),
+      env: {
+        ...process.env,
+        E2E: "1",
+        VERCEL: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+
+  let output = "";
+  child.stdout?.on("data", (chunk: Buffer | string) => {
+    output += chunk.toString();
+  });
+  child.stderr?.on("data", (chunk: Buffer | string) => {
+    output += chunk.toString();
+  });
+
+  try {
+    const exitCode = await new Promise<number | null>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        stopChild(child);
+        reject(new Error(`next start não encerrou em ${bootTimeoutMs} ms. Saída:\n${output}`));
+      }, bootTimeoutMs);
+
+      child.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toMatch(/E2E/);
+    expect(output).toMatch(/VERCEL/);
     const apiKey = process.env.RIOT_API_KEY;
     if (apiKey) {
       expect(output).not.toContain(apiKey);

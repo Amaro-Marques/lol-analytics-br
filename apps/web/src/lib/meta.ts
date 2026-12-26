@@ -2,6 +2,7 @@ import { unstable_cache } from "next/cache";
 import { and, desc, eq } from "drizzle-orm";
 import { listPatchSamples, type PatchSample } from "@lol/db/aggregation";
 import { championBuildOptions, championRoleStats } from "@lol/db/schema";
+import { WEB_STATEMENT_TIMEOUT_MS, withStatementTimeout } from "@lol/db/timeout";
 import { comparePatches } from "@lol/shared/patch";
 import { ROLES } from "@lol/shared/roles";
 import { getDb } from "./db";
@@ -66,16 +67,22 @@ export function choosePatch(samples: readonly PatchSample[]): PatchInUse | null 
 }
 
 async function queryPatchInUse(region: string): Promise<PatchInUse | null> {
-  return choosePatch(await listPatchSamples(getDb(), region));
+  return choosePatch(
+    await withStatementTimeout(getDb(), WEB_STATEMENT_TIMEOUT_MS, (tx) =>
+      listPatchSamples(tx, region),
+    ),
+  );
 }
 
 /** Todas as linhas de um patch na região. */
 async function queryStatsForPatch(patch: string, region: string): Promise<StatRow[]> {
-  const records = await getDb()
-    .select()
-    .from(championRoleStats)
-    .where(and(eq(championRoleStats.region, region), eq(championRoleStats.patch, patch)))
-    .orderBy(championRoleStats.role, desc(championRoleStats.games));
+  const records = await withStatementTimeout(getDb(), WEB_STATEMENT_TIMEOUT_MS, (tx) =>
+    tx
+      .select()
+      .from(championRoleStats)
+      .where(and(eq(championRoleStats.region, region), eq(championRoleStats.patch, patch)))
+      .orderBy(championRoleStats.role, desc(championRoleStats.games)),
+  );
   return records.map(toStatRow);
 }
 
@@ -85,17 +92,19 @@ async function queryStatsForChampion(
   patch: string,
   region: string,
 ): Promise<StatRow[]> {
-  const records = await getDb()
-    .select()
-    .from(championRoleStats)
-    .where(
-      and(
-        eq(championRoleStats.region, region),
-        eq(championRoleStats.patch, patch),
-        eq(championRoleStats.championId, championId),
-      ),
-    )
-    .orderBy(championRoleStats.role);
+  const records = await withStatementTimeout(getDb(), WEB_STATEMENT_TIMEOUT_MS, (tx) =>
+    tx
+      .select()
+      .from(championRoleStats)
+      .where(
+        and(
+          eq(championRoleStats.region, region),
+          eq(championRoleStats.patch, patch),
+          eq(championRoleStats.championId, championId),
+        ),
+      )
+      .orderBy(championRoleStats.role),
+  );
   return records.map(toStatRow);
 }
 
@@ -105,28 +114,30 @@ async function queryBuildsForChampion(
   patch: string,
   region: string,
 ): Promise<BuildOptionRow[]> {
-  const records = await getDb()
-    .select({
-      role: championBuildOptions.role,
-      build: championBuildOptions.build,
-      kind: championBuildOptions.kind,
-      ids: championBuildOptions.ids,
-      games: championBuildOptions.games,
-      wins: championBuildOptions.wins,
-    })
-    .from(championBuildOptions)
-    .where(
-      and(
-        eq(championBuildOptions.region, region),
-        eq(championBuildOptions.patch, patch),
-        eq(championBuildOptions.championId, championId),
+  const records = await withStatementTimeout(getDb(), WEB_STATEMENT_TIMEOUT_MS, (tx) =>
+    tx
+      .select({
+        role: championBuildOptions.role,
+        build: championBuildOptions.build,
+        kind: championBuildOptions.kind,
+        ids: championBuildOptions.ids,
+        games: championBuildOptions.games,
+        wins: championBuildOptions.wins,
+      })
+      .from(championBuildOptions)
+      .where(
+        and(
+          eq(championBuildOptions.region, region),
+          eq(championBuildOptions.patch, patch),
+          eq(championBuildOptions.championId, championId),
+        ),
+      )
+      .orderBy(
+        championBuildOptions.role,
+        championBuildOptions.kind,
+        desc(championBuildOptions.games),
       ),
-    )
-    .orderBy(
-      championBuildOptions.role,
-      championBuildOptions.kind,
-      desc(championBuildOptions.games),
-    );
+  );
   return records;
 }
 
