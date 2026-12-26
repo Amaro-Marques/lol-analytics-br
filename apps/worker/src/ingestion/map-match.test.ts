@@ -1,19 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_SKILL_POINTS, mapMatch, skillOrdersFrom } from "./map-match";
-import { patchFromGameVersion } from "./patch";
 import { buildMatch, buildTimeline } from "./test-fixtures";
-
-describe("patchFromGameVersion", () => {
-  it("usa major e minor da versão do jogo", () => {
-    expect(patchFromGameVersion("16.23.841.8428")).toBe("16.23");
-  });
-
-  it("recusa versões sem números no major e no minor", () => {
-    expect(patchFromGameVersion("")).toBeNull();
-    expect(patchFromGameVersion("16")).toBeNull();
-    expect(patchFromGameVersion("abc.def")).toBeNull();
-  });
-});
 
 describe("mapMatch", () => {
   it("converte a partida em linhas com patch, vencedor e itens achatados", () => {

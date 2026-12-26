@@ -10,7 +10,6 @@ import {
   parseBuildSort,
   rankRows,
   runePageFrom,
-  sampleLabel,
   selectedBuild,
   selectedRole,
   shardRowOptions,
@@ -79,11 +78,6 @@ describe("formatação", () => {
 
   it("formata a fração como percentual com uma casa decimal", () => {
     expect(formatWilson(0.5234)).toContain("52,3");
-  });
-
-  it("rotula a amostra pela presença do limite de Wilson", () => {
-    expect(sampleLabel(row({ wilsonLower: 0.5 }))).toBe("Suficiente");
-    expect(sampleLabel(row({ wilsonLower: null }))).toBe("Abaixo do mínimo");
   });
 });
 

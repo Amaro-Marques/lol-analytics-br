@@ -3,7 +3,10 @@ import { cache } from "react";
 import type { RiotClient } from "@lol/riot/client";
 import { RiotApiError, RiotResponseError } from "@lol/riot/errors";
 import type { LeagueEntryDto, MatchDto } from "@lol/riot/schemas";
+import { patchFromGameVersion } from "@lol/shared/patch";
+import { RANKED_SOLO_QUEUE_ID } from "@lol/shared/queues";
 import type { RegionId } from "@lol/shared/regions";
+import { APEX_TIERS } from "@lol/shared/tiers";
 import {
   isAccountByRiotIdNotFound,
   rejectIfProfileMissing,
@@ -19,7 +22,7 @@ import { SCREEN_DEADLINE_MS } from "./visitor-limits";
 export { parseRiotId, parseRiotIdInput, type RiotIdParts } from "./riot-id";
 
 /** Fila ranqueada solo/duo: id numérico (queueId) e tipo usado pela LEAGUE-V4. */
-export const RANKED_SOLO_QUEUE_ID = 420;
+export { RANKED_SOLO_QUEUE_ID };
 export const RANKED_SOLO_QUEUE_TYPE = "RANKED_SOLO_5x5";
 /** Ranqueada flex (queueId 440) e o tipo dela na LEAGUE-V4. */
 export const RANKED_FLEX_QUEUE_ID = 440;
@@ -115,9 +118,6 @@ export function normalizeRiotId(gameName: string, tagLine: string): RiotIdParts 
   return { gameName: gameName.toLowerCase(), tagLine: tagLine.toLowerCase() };
 }
 
-/** Elos apex não têm divisão. A Riot manda "I" para eles, então o valor é descartado. */
-const APEX_TIERS = new Set(["MASTER", "GRANDMASTER", "CHALLENGER"]);
-
 /** Elo ranqueado solo/duo. */
 export function rankedSoloFrom(entries: readonly LeagueEntryDto[]): RankedSummary | null {
   return rankedFrom(entries, RANKED_SOLO_QUEUE_TYPE);
@@ -132,7 +132,8 @@ export function rankedFrom(
   if (entry === undefined) return null;
   return {
     tier: entry.tier,
-    division: APEX_TIERS.has(entry.tier) ? null : (entry.rank ?? null),
+    // Elos apex não têm divisão. A Riot manda "I" para eles, então o valor é descartado.
+    division: (APEX_TIERS as readonly string[]).includes(entry.tier) ? null : (entry.rank ?? null),
     leaguePoints: entry.leaguePoints,
     wins: entry.wins,
     losses: entry.losses,
@@ -142,9 +143,12 @@ export function rankedFrom(
   };
 }
 
-/** Versão do jogo "16.23.1.4321" vira o patch "16.23", como na ingestão. */
+/**
+ * Versão do jogo "16.23.1.4321" vira o patch "16.23", como na ingestão. Versão inválida não
+ * derruba o perfil: fica o texto que a tela já mostrava (os dois primeiros trechos).
+ */
 function patchOf(gameVersion: string): string {
-  return gameVersion.split(".").slice(0, 2).join(".");
+  return patchFromGameVersion(gameVersion) ?? gameVersion.split(".").slice(0, 2).join(".");
 }
 
 /** Resume a partida do jogador, ou devolve null se ele não estiver nela. */

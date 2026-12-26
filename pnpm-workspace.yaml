@@ -4,3 +4,7 @@ packages:
 allowBuilds:
   esbuild: true
   msgpackr-extract: true
+# Alerta 1 do Dependabot (GHSA-67mh-4wv8-2f99): o drizzle-kit ainda traz um esbuild antigo
+# por @esbuild-kit/core-utils. Sobe só essa cópia.
+overrides:
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0
